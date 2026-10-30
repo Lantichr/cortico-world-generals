@@ -11,13 +11,16 @@ from dataclasses import dataclass, field
 
 from harris_env import (
     IMPLEMENTATION, MoveSink, TILE_FOG, TILE_MOUNTAIN, TILE_OBSTACLE,
-    bot_blob, bot_moves,
+    TILE_LOOKOUT, TILE_OBSERVATORY, bot_blob, bot_moves,
 )
 from native_candidate import build_native_candidate
 
 SUPPORTED_GOALS = ("auto", "expand", "capture_city", "gather", "defend", "scout", "attack_general")
 SUPPORTED_EMPHASIS = ("balanced", "economy", "pressure", "information")
 SUPPORTED_RISK = ("low", "normal", "high")
+MODIFIER_LEAPFROG = 0
+MODIFIER_CITY_STATE = 1
+MODIFIER_DEFECTION = 9
 EMERGENCY_HORIZON = 8
 MAX_PLAN_DEPTH = 64
 MAX_PLAN_STATES = 3000
@@ -58,6 +61,9 @@ class Observation:
         self.armies = [int(value) for value in raw["armies"]]
         self.generals = [int(value) for value in raw["generals"]]
         self.cities = {int(value) for value in raw.get("cities", [])}
+        self.swamps = {int(value) for value in raw.get("swamps", [])}
+        self.modifiers = {int(value) for value in raw.get("modifiers", [])}
+        self.defection = MODIFIER_DEFECTION in self.modifiers
         self.visible = [value not in (TILE_FOG, TILE_OBSTACLE) for value in self.terrain]
         self.owner = [self.terrain[i] if self.visible[i] and self.terrain[i] >= 0 else None
                       for i in range(self.n)]
@@ -70,7 +76,11 @@ class Observation:
         return self.owner[index] == self.player
 
     def known_wall(self, index):
-        return self.visible[index] and self.terrain[index] == TILE_MOUNTAIN
+        return self.visible[index] and self.terrain[index] in (
+            TILE_MOUNTAIN, TILE_LOOKOUT, TILE_OBSERVATORY)
+
+    def is_swamp(self, index):
+        return index in self.swamps
 
     def army(self, index):
         return self.armies[index]
@@ -146,7 +156,8 @@ def _parse_preferences(active):
 
 
 class Backend:
-    def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1):
+    def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
+                 modifiers=None, swamps=None):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -155,6 +166,10 @@ class Backend:
         self.mode = str(mode)
         self.seed = int(seed)
         self.epoch = int(control_epoch)
+        self.modifiers = {int(value) for value in (modifiers or [])}
+        self.defection = MODIFIER_DEFECTION in self.modifiers
+        self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
+        self.swamps = {int(value) for value in (swamps or [])}
         self.active_revision = 0
         self.last_revision = 0
         self.completed_revision = None
@@ -202,6 +217,8 @@ class Backend:
                             "risk_scope": "all_routes_and_final_landings"},
             "constraints": ["avoidTiles", "reserves", "gather_defend_target_hold"],
             "constraint_scope": "every_submitted_move_including_preemption_and_fallback",
+            "rule_flags": {"leapfrog": self.leapfrog, "defection": self.defection,
+                           "swamps": sorted(self.swamps)},
             "current_facts": "raw_observation",
             "preemption": ["emergency_general_defense", "one_step_general_capture"],
             "task_persistence": True,
@@ -339,6 +356,23 @@ class Backend:
             return summary
         low_risk = risk == "low"
 
+        def swamp_wait_before(index, step):
+            """Even drains before the arrival tick; the old garrison can reach zero first."""
+            if not obs.is_swamp(index):
+                return 0
+            return max(0, (obs.turn + step - 1) // 2 - obs.turn // 2)
+
+        def swamp_arrival_loss(index, step):
+            if not obs.is_swamp(index):
+                return 0
+            return 1 if (obs.turn + step) % 2 == 0 else 0
+
+        def own_arrival(index, sent, step):
+            if not obs.is_swamp(index):
+                return obs.army(index) + sent
+            pickup = max(0, obs.army(index) - swamp_wait_before(index, step))
+            return pickup + sent - swamp_arrival_loss(index, step)
+
         def split_for(army, index, enemy_army=None, destination=None):
             reserve = max(1, int(constraints.reserves.get(index, 1)))
             forced_half = (index, destination) in constraints.half_edges
@@ -402,7 +436,7 @@ class Backend:
                         if chosen is None:
                             continue
                         sent, half = chosen
-                        arrival = obs.army(index) + sent
+                        arrival = own_arrival(index, sent, depth + 1)
                         delivered = sent
                     else:
                         enemy = obs.army(index)
@@ -410,8 +444,10 @@ class Backend:
                         if chosen is None:
                             continue
                         sent, half = chosen
-                        arrival = sent - enemy
+                        arrival = sent - enemy - swamp_arrival_loss(index, depth + 1)
                         delivered = arrival
+                    if arrival <= 0:
+                        continue
                     candidates.append((1, -len(path), arrival, {
                         "path": list(path) + [index], "splits": list(splits) + [half],
                         "army": arrival, "delivered": delivered, "steps": len(path),
@@ -424,14 +460,14 @@ class Backend:
                     if chosen is None:
                         continue
                     sent, half = chosen
-                    arrival = obs.army(index) + sent
+                    arrival = own_arrival(index, sent, depth + 1)
                 else:
                     enemy = obs.army(index)
                     chosen = split_for(army, current, enemy, destination=index)
                     if chosen is None:
                         continue
                     sent, half = chosen
-                    arrival = sent - enemy
+                    arrival = sent - enemy - swamp_arrival_loss(index, depth + 1)
                 if arrival <= 0 or arrival <= best.get(index, -1):
                     continue
                 best[index] = arrival
@@ -533,7 +569,11 @@ class Backend:
             "source_was_self": self.obs.is_self(move["from"]),
             "source_army": self.obs.army(move["from"]),
             "source_produces": self._produces(move["from"]),
+            "source_is_general": self.obs.generals[self.player_index] == move["from"],
+            "source_swamp": self.obs.is_swamp(move["from"]),
             "target_was_self": self.obs.is_self(move["to"]),
+            "target_swamp": self.obs.is_swamp(move["to"]),
+            "target_produces": self._produces(move["to"]),
             "target_army": self.obs.army(move["to"]),
             "target_owner": self.obs.owner[move["to"]],
         }
@@ -653,27 +693,43 @@ class Backend:
         reason = "step_not_confirmed"
         ticks = self._production_ticks(pending["turn"], obs.turn)
         land = self._land_ticks(pending["turn"], obs.turn) if pending["source_was_self"] else 0
-        # Source upper bound: it can only lose the sent armies and gain at most one per official
-        # city/general production tick plus one per 50-turn land growth tick.
+        # Source upper bound: it can lose the sent armies, natural swamp drain, and gain at most
+        # city/general production plus land growth. A no-move swamp frame must fail to pay.
         source_expected = pending["source_army"] - pending["sent"] + (
             ticks if pending["source_produces"] else 0) + land
-        source_paid = (not obs.is_self(pending["from"])) or obs.army(pending["from"]) <= source_expected
+        if pending.get("source_swamp"):
+            source_expected -= ticks
+            source_expected = max(0, source_expected)
+        # Defection credits the attacker's general with the enemy army it defeated. That credit
+        # is part of a legal same-frame source increase, but it is never pre-credited to a route.
+        if self.defection and pending.get("source_is_general") \
+                and pending.get("target_owner") is not None and pending["target_owner"] >= 0 \
+                and pending["target_owner"] != self.player_index:
+            source_expected += min(pending["sent"], pending["target_army"])
+        source_owned = obs.is_self(pending["from"])
+        # Ordinary lost sources keep the old permissive rule; swamp sources may be neutralized
+        # by natural drain, so their surviving army must still fit the no-move bound.
+        source_paid = obs.army(pending["from"]) <= source_expected \
+            if source_owned or pending.get("source_swamp") else True
         if pending["target_was_self"]:
-            # Ownership alone cannot prove a move into our own tile. Require the minimum certain
-            # arrival (before + sent), with no production assumed on the destination; any real
-            # production only makes the observed army larger.
-            expected = pending["target_army"] + pending["sent"]
-            if obs.is_self(pending["to"]) and obs.army(pending["to"]) >= expected and source_paid:
+            swamp_involved = pending.get("source_swamp") or pending.get("target_swamp")
+            target_swamp_drain = ticks if pending.get("target_swamp") else 0
+            target_production = ticks if swamp_involved and pending.get("target_produces") else 0
+            target_land = land if swamp_involved else 0
+            expected = max(0, pending["target_army"] + pending["sent"]
+                           + target_production + target_land - target_swamp_drain)
+            if expected > 0 and obs.is_self(pending["to"]) and obs.army(pending["to"]) >= expected and source_paid:
                 confirmed = True
             else:
                 reason = "own_destination_army_missing"
         else:
+            target_natural_drain = ticks if pending.get("target_swamp") else 0
             if obs.is_self(pending["to"]) and obs.army(pending["to"]) >= 1 and source_paid:
                 confirmed = True
             elif source_paid and obs.is_visible(pending["to"]) and not obs.is_self(pending["to"]) \
-                    and obs.army(pending["to"]) < pending["target_army"]:
-                # A legal weakening attack lands but does not take the tile. It is an executed
-                # step, not a capture and never a main migration.
+                    and obs.army(pending["to"]) < pending["target_army"] - target_natural_drain:
+                # A legal weakening attack lands but does not take the tile. Damage must exceed
+                # the target's natural swamp drain; a no-move swamp frame is not an attack.
                 executed_attack = True
             else:
                 reason = "destination_not_owned"
@@ -1546,6 +1602,8 @@ class Backend:
             self._verify_pending(revision)
         diagnostics = {"epoch": epoch, "turn": self.obs.turn, "activeRevision": self.active_revision,
                        "contextRevision": revision, "sameFrame": same_frame, "staleContext": False,
+                       "rules": {"leapfrog": self.leapfrog, "defection": self.defection,
+                                 "swamps": sorted(self.swamps)},
                        "knownGenerals": dict(self.known_generals), "lastRejectedStep": self.last_rejected_step}
         if intent is None:
             constraints = Constraints()

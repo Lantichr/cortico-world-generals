@@ -35,6 +35,9 @@ export interface AgentObservation {
   history: Array<AgentHistory | null>;
   generals: number[];
   cities?: number[];
+  /** Static room metadata used by the city-half bridge. Current tile facts remain in `tiles`. */
+  swamps?: number[];
+  modifiers?: number[];
   scores: unknown[];
   playerLifecycle?: AgentPlayerLifecycle[];
 }
@@ -123,6 +126,11 @@ export interface AgentFeedback {
   outcome: 'server_processed' | 'map_changed' | 'unconfirmed_timeout' | 'cancel_requested';
 }
 
+/** Rule scope reported to the operator; city-half labels describe the confirmed narrow gate. */
+export type AgentSupportedRules = 'standard_or_city_state_1v1' | 'standard_or_city_state_ffa'
+  | 'city_half_standard' | 'city_half_city_state' | 'city_half_leapfrog'
+  | 'city_half_defection' | 'city_half_special_terrain';
+
 /** A status report separates policy predictions from observed processing and map changes. */
 export interface AgentReport {
   gameId: string | null;
@@ -137,7 +145,7 @@ export interface AgentReport {
   method: 'bounded_rule_search' | 'harris_city_half';
   activeIntentRevision: number | null;
   intent: StrategyIntentState;
-  supportedRules: 'standard_or_city_state_1v1' | 'standard_or_city_state_ffa';
+  supportedRules: AgentSupportedRules;
   error: string | null;
   lastDecision: AgentDecision | null;
   pendingAction: AgentAction | null;

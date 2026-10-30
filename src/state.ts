@@ -9,6 +9,10 @@ function integers(value: unknown): number[] {
 // Bot Server color indices use the public client's default palette; browser themes may override it.
 const colorNames = ['红', '浅蓝', '绿', '青', '橙', '粉', '紫', '栗红', '黄', '棕', '蓝', '蓝紫', '黄绿', '浅红', '浅紫', '浅棕'];
 
+function knownBuilding(terrain: number): boolean {
+  return terrain === -5 || terrain === -6;
+}
+
 /** Alternating matching and replacement runs; the final matching run may stand alone. */
 function patch(previous: number[], value: unknown): number[] {
   const diff = integers(value);
@@ -90,7 +94,8 @@ export class GeneralsState {
       this.serverAttackIndexTurn = this.turn;
     }
     for (let index = 0; index < size; index++) {
-      if (map[2 + size + index] >= -2) this.history[index] = { ...this.tile(index), lastSeenTurn: this.turn };
+      const terrain = map[2 + size + index];
+      if (terrain >= -2 || knownBuilding(terrain)) this.history[index] = { ...this.tile(index), lastSeenTurn: this.turn };
     }
     generals.forEach((index, player) => {
       if (index < 0) return;
@@ -117,11 +122,10 @@ export class GeneralsState {
   tile(index: number) {
     const size = this.width * this.height;
     const terrain = this.map[2 + size + index];
-    const visible = terrain >= -1;
+    const visible = terrain >= -1 || knownBuilding(terrain);
     return {
       index, x: index % this.width, y: Math.floor(index / this.width), terrain,
-      visible: terrain >= -2,
-      owner: terrain >= 0 ? terrain : null,
+      visible: terrain >= -2 || knownBuilding(terrain), owner: terrain >= 0 ? terrain : null,
       armies: visible ? this.map[2 + index] : null,
       general: visible ? this.generals.includes(index) : null,
       city: visible ? this.cities.includes(index) : null,

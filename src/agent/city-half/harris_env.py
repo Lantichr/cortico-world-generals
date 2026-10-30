@@ -18,6 +18,9 @@ from base.client.constants import (  # noqa: E402
     TILE_EMPTY, TILE_MOUNTAIN, TILE_FOG, TILE_OBSTACLE, DEFEND_GENERAL_RADIUS,
 )
 
+TILE_LOOKOUT = -5
+TILE_OBSERVATORY = -6
+
 IMPLEMENTATION = "harris@71e6b58:bot_blob+s2-city-half/1"
 UPSTREAM = "harrischristiansen/generals-bot@71e6b582a862d9ae6d8667e1978e5ade908abfd2"
 
@@ -31,7 +34,10 @@ def server_data(observation):
     """The exact start/step payload the original Harris adapter builds."""
     width, height = observation["width"], observation["height"]
     armies = list(observation["armies"])
-    terrain = list(observation["terrain"])
+    # The pinned Harris client predates Lookout/Observatory. Keep their raw category in the
+    # Observation boundary, but present them to its movement graph as impassable mountains.
+    terrain = [TILE_MOUNTAIN if value in (TILE_LOOKOUT, TILE_OBSERVATORY) else value
+               for value in observation["terrain"]]
     return {
         "map_diff": diff_for([width, height] + armies + terrain),
         "cities_diff": diff_for(sorted(observation["cities"])),
@@ -44,17 +50,42 @@ def server_data(observation):
     }
 
 
-def start_data(player_index, player_count, game_id):
+def reconcile_generals(gamemap, data):
+    """Reconcile Harris's general pointers after an authoritative general relocation.
+
+    Only valid indices are applied. A -1 index can be fog rather than a lost general, so it must
+    not erase the pointer or its last-seen history.
+    """
+    for player, index in enumerate(data.get("generals") or []):
+        if player >= len(gamemap.generals) or not isinstance(index, int) or index < 0:
+            continue
+        if index < gamemap.cols * gamemap.rows:
+            gamemap.generals[player] = gamemap.grid[index // gamemap.cols][index % gamemap.cols]
+
+
+def general_pointers_changed(gamemap, data):
+    for player, index in enumerate(data.get("generals") or []):
+        if player >= len(gamemap.generals) or not isinstance(index, int) or index < 0:
+            continue
+        current = gamemap.generals[player]
+        if current is None or current.y * gamemap.cols + current.x != index:
+            return True
+    return False
+
+
+def start_data(player_index, player_count, game_id, swamps=(), modifiers=()):
     return {
         "playerIndex": int(player_index),
         "usernames": ["player%d" % i for i in range(int(player_count))],
         "replay_id": str(game_id),
-        "swamps": [],
+        "swamps": [int(index) for index in swamps],
+        "modifiers": [int(modifier) for modifier in modifiers],
     }
 
 
 def build_map(start, observation):
-    return Map(start, server_data(observation))
+    data = server_data(observation)
+    return Map(start, data)
 
 
 def warmup_map(width, height, player_index, player_count):

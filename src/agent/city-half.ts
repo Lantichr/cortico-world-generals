@@ -39,7 +39,8 @@ export class CityHalfAgent {
       this.channel = new PythonChannel(this.options.pythonExecutable, SCRIPT, this.options.pythonTimeoutMs);
       const ready = await this.channel.request({ kind: 'init', gameId: observation.gameId,
         controlEpoch: observation.controlEpoch, width: observation.width, height: observation.height,
-        playerIndex: observation.playerIndex, playerCount, seed: 0 });
+        playerIndex: observation.playerIndex, playerCount, seed: 0,
+        swamps: observation.swamps ?? [], modifiers: observation.modifiers ?? [] });
       if (ready.ready !== true || ready.implementation !== CITY_HALF_IMPLEMENTATION) throw new Error('Unexpected city-half-1 implementation');
     }
     const channel = this.channel;
@@ -51,6 +52,7 @@ export class CityHalfAgent {
         // Fog remains unknown; only the Python Map's dated structural cache remembers it.
         terrain: observation.tiles.map((tile) => tile.terrain), armies: observation.tiles.map((tile) => tile.armies ?? 0),
         cities: observation.cities ?? observation.tiles.filter((tile) => tile.city).map((tile) => tile.index),
+        swamps: observation.swamps ?? [], modifiers: observation.modifiers ?? [],
         generals, scores: observation.scores } });
     return decodeCityHalfReply(reply, observation);
   }

@@ -45,11 +45,18 @@ revoke autonomous control and request queue clearing; no backend switch occurs. 
 optional host pause integration, global pause still leaves S1 running. Use `generals_stop_agent`
 or disable the World when that integration is absent.
 
-Supported: standard and City-State 1v1/FFA, rectangular maps, basic land, cities, generals,
-mountains and fog. The existing S1 rule gate rejects custom-map metadata, other modifiers,
-chess clocks, city regeneration, deserts, swamps, teams and tunnels. Special terrain below
-`-4` is also rejected. Undeclared server mechanisms cannot be inferred from missing metadata.
-This release does not add support for the special modes reviewed separately.
+Supported by `city-half-1`: standard and City-State 1v1/FFA, rectangular maps, basic land,
+cities, generals, mountains, fog, Lookout/Observatory terrain as impassable obstacles, Swamp
+army drain, and one of Leapfrog or Defection when selected alone. Lookout/Observatory and Swamp
+are accepted only without a modifier; special terrain with a modifier is rejected. Swamp
+metadata is carried through the Python bridge. Lookout/Observatory vision is consumed only when
+the server's actual observation frame exposes it; the policy does not add a vision contest or
+vision-value strategy. Leapfrog reconciles the Harris general pointer only when a valid
+authoritative general index moves; a fog `-1` does not erase prior state. Defection affects only
+the pending source-army upper bound for a departing general; it does not pre-credit a route.
+Torus, teams, tunnels, deserts, strongholds, chess clocks, city regeneration and other
+modifiers are rejected. Legacy remains standard/City-State only. Calculation tools
+(`generals_simulate_moves` and planning) retain their stricter standard/City-State model.
 
 ## Configuration migration
 
@@ -77,5 +84,10 @@ S2 仍使用七种结构化目标；摘要新增后端、执行模式、阶段�
 搜索预算配置只影响 legacy；`pythonTimeoutMs` 是请求超时，不是搜索强度。停止、换局、断线和
 宿主提供的暂停通知都会结束当前 Python 实例。未接入暂停联动时，全局暂停仍不会停止 S1。
 
-本次仅接入既有 city-half-1 策略，支持常规及 City-State 的 1v1/FFA 和基础地形。
-不会新增特殊模式支持。上面的迁移默认 dry-run；加 `--write` 后先备份再原子替换，保留其他配置。
+本次 city-half-1 支持常规及 City-State 的 1v1/FFA、基础地形、Lookout/Observatory 作为不可通行
+障碍、Swamp 扣兵，以及单独选择的 Leapfrog 或 Defection。Lookout/Observatory 与 Swamp 仅在没有
+modifier 时接受，特殊地形与 modifier 组合拒绝。视野只消费服务器实际观测帧暴露的内容，不主动争夺
+视野。Leapfrog 只在有效的权威王城索引变化时校准 Harris 指针；雾中的 `-1` 不会抹除历史。
+Defection 只放宽离开王城的 pending 来源上界，不预支路线返兵。Torus、队伍、隧道、沙漠、要塞、
+时钟、城市恢复和其他修改器仍拒绝；legacy 仍仅支持常规/City-State。
+`generals_simulate_moves` 与规划工具仍只按常规/City-State 模型计算。

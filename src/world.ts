@@ -25,6 +25,38 @@ interface MoveCheck {
   half: boolean;
 }
 
+function roomOptions(state: GeneralsState): Record<string, unknown> {
+  return state.start.options && typeof state.start.options === 'object' && !Array.isArray(state.start.options)
+    ? state.start.options as Record<string, unknown> : {};
+}
+function roomModifiers(state: GeneralsState): number[] {
+  const start = state.start.modifiers;
+  const options = roomOptions(state).modifiers;
+  const parsed = [start, options].filter((value) => value !== undefined).map((value) => {
+    if (!Array.isArray(value)) throw new Error('Invalid modifier metadata');
+    return value.map((item) => {
+      if (!Number.isSafeInteger(item)) throw new Error('Invalid modifier metadata');
+      return item as number;
+    });
+  });
+  if (parsed.length === 2 && JSON.stringify(parsed[0]) !== JSON.stringify(parsed[1]))
+    throw new Error('Conflicting modifier metadata');
+  return parsed.find((value) => value.length > 0) ?? [];
+}
+function roomSwamps(state: GeneralsState): number[] {
+  const value = state.start.swamps;
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('Invalid swamp metadata');
+  return value.map((item) => {
+    if (!Number.isSafeInteger(item)) throw new Error('Invalid swamp metadata');
+    return item as number;
+  });
+}
+function hasSpecialBuildingMetadata(state: GeneralsState): boolean {
+  return ['lookouts', 'observatories'].some((field) =>
+    Array.isArray(state.start[field]) && (state.start[field] as unknown[]).length > 0);
+}
+
 export class GeneralsWorld implements World {
   readonly id = 'generals';
   private host: WorldHost | null = null;
@@ -216,7 +248,7 @@ export class GeneralsWorld implements World {
         const state = this.activeMap();
         return { ...planGather(state, parseGatherOptions(state, args)), moveProgress: this.moveProgress() };
       }),
-      tool('start_agent', 'Delegate one supported standard or City-State 1v1 or free-for-all game to the autonomous S1 agent. S1 chooses goals and plays without model replies. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
+      tool('start_agent', 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory and Swamp are accepted only without a modifier; modifier combinations are rejected. S1 chooses goals and plays without model replies. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
         room: { type: 'string', minLength: 1, description: '当前无房间时必填；有房间时只可填当前房间。' },
         forceStart: { type: 'boolean', default: false, description: 'true 表示入房确认后自动投本局开始票；省略时不投。' },
       }, [], (args) => this.startAgent(args)),
@@ -436,7 +468,9 @@ export class GeneralsWorld implements World {
     const skipped: Array<MoveCheck & { reason: 'known_mountain'; mountainEndpoints: Array<'from' | 'to'> }> = [];
     moves.forEach((move, i) => {
       const from = state.tile(move.from), to = state.tile(move.to);
-      const mountainEndpoints = (['from', 'to'] as const).filter((end) => (end === 'from' ? from : to).terrain === -2);
+      const blocked = (tile: ReturnType<GeneralsState['tile']>) =>
+        tile.terrain === -2 || tile.terrain === -5 || tile.terrain === -6;
+      const mountainEndpoints = (['from', 'to'] as const).filter((end) => blocked(end === 'from' ? from : to));
       const check = { step: i + 1, from, to, half: move.half };
       if (mountainEndpoints.length) skipped.push({ ...check, reason: 'known_mountain', mountainEndpoints });
       else checks.push(check);
@@ -513,7 +547,7 @@ export class GeneralsWorld implements World {
 
   private assertAgentRules(): void {
     const state = this.state!;
-    createSimulationBoard(state);
+    if (!this.cityHalf) createSimulationBoard(state);
     const metadataCounts = ['usernames', 'playerColors', 'teams'].map((key) => Array.isArray(state.start[key]) ? (state.start[key] as unknown[]).length : 0);
     const view = state.turn >= 0 ? state.snapshot() : null;
     const scores = view?.scores as Array<{ i?: number }> | undefined;
@@ -523,10 +557,39 @@ export class GeneralsWorld implements World {
     const teams = Array.isArray(state.start.teams) ? state.start.teams : [];
     const assignedTeams = teams.filter((team) => team != null && (typeof team !== 'number' || team >= 0));
     if (new Set(assignedTeams).size !== assignedTeams.length) throw new Error('S1 does not support allied transfers');
+    if (this.cityHalf) {
+      const modifiers = roomModifiers(state);
+      const supported = new Set([0, 1, 9]);
+      if (modifiers.length > 1 || modifiers.some((modifier) => !supported.has(modifier)))
+        throw new Error('city-half-1 supports only one of City-State, Leapfrog or Defection');
+      const options = roomOptions(state);
+      if (options.map != null) throw new Error('city-half-1 does not support custom maps');
+      if (options.chessClock != null || state.start.chessClock != null)
+        throw new Error('city-half-1 does not support chess clocks');
+      if (options.tunnels != null || options.strongholds != null || options.deserts != null)
+        throw new Error('city-half-1 does not support tunnels, strongholds or deserts');
+      if (options.city_regen === true) throw new Error('city-half-1 does not support city regeneration');
+      if (Array.isArray(state.start.deserts) && state.start.deserts.length)
+        throw new Error('city-half-1 does not support deserts');
+      for (const field of ['tunnels', 'strongholds']) {
+        if (Array.isArray(state.start[field]) && (state.start[field] as unknown[]).length)
+          throw new Error(`city-half-1 does not support ${field}`);
+      }
+      const swamps = roomSwamps(state);
+      for (const index of swamps) {
+        if (!Number.isSafeInteger(index) || index < 0 || index >= state.width * state.height)
+          throw new Error('Invalid swamp metadata');
+      }
+      const specialTerrain = swamps.length > 0 || hasSpecialBuildingMetadata(state)
+        || Array.from({ length: state.width * state.height },
+          (_, index) => state.tile(index).terrain).some((terrain) => terrain === -5 || terrain === -6);
+      if (modifiers.length > 0 && specialTerrain)
+        throw new Error('city-half-1 does not support combining a modifier with special terrain');
+    }
     for (let index = 0; index < state.width * state.height; index++) {
       const tile = state.tile(index);
       if (tile.tunnelLimit !== null && tile.tunnelLimit !== 0) throw new Error('S1 does not support tunnels');
-      if (this.cityHalf && tile.terrain < -4) throw new Error('city-half-1 does not support special terrain');
+      if (this.cityHalf && tile.terrain < -6) throw new Error('city-half-1 does not support this special terrain');
     }
   }
 
@@ -555,6 +618,7 @@ export class GeneralsWorld implements World {
       tiles: Array.from({ length: state.width * state.height }, (_, index) => state.tile(index)),
       history: Array.from({ length: state.width * state.height }, (_, index) => state.lastSeen(index)),
       generals: view.generals as number[], cities: view.cities as number[], scores: view.scores as unknown[],
+      swamps: roomSwamps(state), modifiers: roomModifiers(state),
       playerLifecycle: state.playerLifecycle(),
     };
   }
@@ -622,7 +686,9 @@ export class GeneralsWorld implements World {
       const move = parseMove(decision.move, state.width, state.height);
       const source = state.tile(move.from), target = state.tile(move.to);
       if (source.owner !== state.playerIndex || source.armies === null || source.armies < 2
-        || target.terrain === -2 || state.lastSeen(move.to)?.terrain === -2) throw new Error('S1 decision violates current ownership, movable armies or known terrain');
+        || target.terrain === -2 || target.terrain === -5 || target.terrain === -6
+        || state.lastSeen(move.to)?.terrain === -2 || state.lastSeen(move.to)?.terrain === -5
+        || state.lastSeen(move.to)?.terrain === -6) throw new Error('S1 decision violates current ownership, movable armies or known terrain');
       const receipt = this.sendMoves([move], decision);
       const attackIndex = receipt.moves[0]?.attackIndex;
       if (attackIndex !== undefined) {
@@ -669,10 +735,23 @@ export class GeneralsWorld implements World {
       backend: this.cfg.agent.backend, method: this.cityHalf ? 'harris_city_half' : 'bounded_rule_search',
       activeIntentRevision: this.intents.snapshot().active?.revision ?? null,
       intent: this.intents.snapshot(),
-      supportedRules: 'standard_or_city_state_ffa', error: this.agentError,
+      supportedRules: this.supportedRuleLabel(), error: this.agentError,
       lastDecision, pendingAction: this.pendingAction?.action ?? null,
       lastFeedback: this.lastFeedback,
     };
+  }
+
+  private supportedRuleLabel(): AgentReport['supportedRules'] {
+    if (!this.cityHalf) return 'standard_or_city_state_ffa';
+    const modifier = this.state ? roomModifiers(this.state)[0] : undefined;
+    if (modifier === 0) return 'city_half_leapfrog';
+    if (modifier === 9) return 'city_half_defection';
+    if (modifier === 1) return 'city_half_city_state';
+    const special = this.state ? roomSwamps(this.state).length > 0
+      || hasSpecialBuildingMetadata(this.state)
+      || Array.from({ length: this.state.width * this.state.height }, (_, index) => this.state!.tile(index).terrain)
+        .some((terrain) => terrain === -5 || terrain === -6) : false;
+    return special ? 'city_half_special_terrain' : 'city_half_standard';
   }
 
   private reportAgent(force = false): void {

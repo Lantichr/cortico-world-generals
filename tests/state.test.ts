@@ -2,6 +2,34 @@ import { describe, expect, it } from 'vitest';
 import { GeneralsState } from '../src/state.ts';
 
 describe('GeneralsState compact maps', () => {
+  it.each([-5, -6])('keeps a known building category through fog', (building) => {
+    const state = new GeneralsState(0, { teams: [1, 2] });
+    const update = (turn: number, terrain: number[]) => state.update({ turn,
+      map_diff: [0, 8, 3, 1, 10, 0, 10, ...terrain], cities_diff: [0, 0],
+      generals: [0, 2], scores: [{ i: 0, total: 10, tiles: 1, dead: false },
+        { i: 1, total: 10, tiles: 1, dead: false }] });
+    update(100, [0, building, 1]);
+    expect(state.tile(1)).toMatchObject({ terrain: building, visible: true });
+    expect(state.lastSeen(1)).toMatchObject({ terrain: building, lastSeenTurn: 100 });
+    update(101, [-3, -3, -3]);
+    expect(state.tile(1)).toMatchObject({ terrain: -3, visible: false });
+    expect(state.lastSeen(1)).toMatchObject({ terrain: building, lastSeenTurn: 100 });
+  });
+
+  it('keeps mountain visibility and fog history semantics unchanged', () => {
+    const state = new GeneralsState(0, { teams: [1, 2] });
+    state.update({ turn: 100, map_diff: [0, 8, 3, 1, 10, 0, 10, 0, -2, 1], cities_diff: [0, 0],
+      generals: [0, 2], scores: [{ i: 0, total: 10, tiles: 1, dead: false },
+        { i: 1, total: 10, tiles: 1, dead: false }] });
+    expect(state.tile(1)).toMatchObject({ terrain: -2, visible: true, armies: null });
+    expect(state.lastSeen(1)).toMatchObject({ terrain: -2, lastSeenTurn: 100 });
+    state.update({ turn: 101, map_diff: [0, 8, 3, 1, 10, 0, 10, 0, -3, 1], cities_diff: [0, 0],
+      generals: [0, 2], scores: [{ i: 0, total: 10, tiles: 1, dead: false },
+        { i: 1, total: 10, tiles: 1, dead: false }] });
+    expect(state.tile(1)).toMatchObject({ terrain: -3, visible: false });
+    expect(state.lastSeen(1)).toMatchObject({ terrain: -2, lastSeenTurn: 100 });
+  });
+
   it('keeps inactive generals and visible garrisons available without treating dead as capture', () => {
     const state = new GeneralsState(0, { teams: [1, 2] });
     const map = [3, 1, 10, 80, 20, 0, 1, 1];
@@ -261,6 +289,7 @@ describe('GeneralsState compact maps', () => {
       state.update({ turn, map_diff: [0, map.length, ...map], cities_diff: [0, cities.length, ...cities], generals, scores: [] });
     };
     frame(10, [10, 7, 0, 999, 5], [0, 1, -2, -3, 2], [1], [0, -1, 4], [0, 5, 0, 0, 0]);
+    expect(state.tile(2)).toMatchObject({ visible: true, terrain: -2, armies: null });
     frame(20, [70, 88, 0, 999, 6], [-3, -4, -4, -3, 2], [], [-1, -1, 4]);
     expect(state.compactSnapshot().grid).toBe('y\\x 0 1 2 3 4\n0 ?~G X~CT X~# ? p2:6G');
     expect(state.tile(0)).toMatchObject({ visible: false, terrain: -3, armies: null, owner: null, general: null });

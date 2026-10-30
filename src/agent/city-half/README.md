@@ -15,6 +15,13 @@ changes to track the task carrier; server processing remains a separate World ob
 When a visible defense demand exists, a departure from the general to an owned city sends half.
 This rule applies to that directed edge and is unrelated to the City-State game mode.
 
+The bridge carries Swamp positions into Harris `isSwamp` and maps Lookout/Observatory raw
+terrain to impassable Harris mountains without changing the raw observation. Leapfrog
+reconciles Harris general pointers only when an authoritative valid general index moves;
+`-1` is fog and does not erase the prior pointer. Defection adds only the rule-defined credit
+to the pending source upper bound; it never pre-credits a future route. These rules are
+accepted one at a time; modifier combinations remain outside the gate.
+
 `vendor/` is the required subset of
 [harrischristiansen/generals-bot](https://github.com/harrischristiansen/generals-bot),
 commit `71e6b582a862d9ae6d8667e1978e5ade908abfd2`, under its included MIT license,

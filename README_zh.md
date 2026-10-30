@@ -67,7 +67,7 @@ Python 配置、状态字段与迁移方法见 [city-half-1 接入说明](docs/c
 
 ## 能力边界
 
-- 默认 `manual`，自主游戏需显式调用 `generals_start_agent`。S1 支持已确认的常规与 City-State 的 1v1 / FFA；正式组队、不支持的规则、队友转移或隧道会停止自主控制。
+- 默认 `manual`，自主游戏需显式调用 `generals_start_agent`。S1 支持已确认的常规与 City-State 的 1v1 / FFA；可选的 city-half-1 后端还接受不带 modifier 的 Lookout/Observatory 与 Swamp，以及单独选择的 Leapfrog 或 Defection。modifier 组合、其他不支持的规则、队友转移或隧道会停止自主控制。
 - 未接入可选暂停联动时，宿主全局暂停不会停止 S1。用 `generals_stop_agent` 撤销委托并请求清队列，或停用 World。远端对局继续，已处理的移动不能撤回。
 - 断线不自动重连。重启 World 不恢复房间、开始票、委托或战略意图。
 - 当前事实、最后可见事实和策略估计分开记录；不会根据历史数据刷新迷雾兵力。

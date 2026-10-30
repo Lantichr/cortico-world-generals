@@ -61,6 +61,10 @@ export function createSimulationBoard(state: GeneralsState): SimulationBoard {
       throw new Error(`Simulation does not support ${field}`);
     }
   }
+  for (let index = 0; index < state.width * state.height; index++) {
+    const terrain = state.tile(index).terrain;
+    if (terrain === -5 || terrain === -6) throw new Error('Simulation does not support lookout or observatory terrain');
+  }
   return {
     playerIndex: state.playerIndex, width: state.width, height: state.height,
     observedTurn: state.turn, turn: state.turn,

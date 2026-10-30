@@ -18,6 +18,119 @@ const observation = (turn: number, players = 2): AgentObservation => ({
   scores: Array.from({ length: players }, (_, i) => ({ i, total: i === 0 ? 38 : 5, tiles: i === 0 ? 2 : 1, dead: false })),
 });
 
+const ruleObservation = (gameId: string, turn: number, sourceArmy: number, targetArmy: number,
+  swamps: number[], targetOwner = 0, targetCity = false): AgentObservation => {
+  const tiles = Array.from({ length: 25 }, (_, index) => ({
+    index, x: index % 5, y: Math.floor(index / 5),
+    terrain: index === 0 ? 0 : index === 1 ? targetOwner : index === 24 ? 1 : -1,
+    visible: true, owner: index === 0 ? 0 : index === 1 ? targetOwner : index === 24 ? 1 : null,
+    armies: index === 0 ? sourceArmy : index === 1 ? targetArmy : index === 24 ? 10 : 0,
+    general: index === 0 || index === 24, city: index === 1 && targetCity, tunnelLimit: 0,
+  }));
+  return { gameId, controlEpoch: 1, revision: turn, playerIndex: 0, turn, width: 5, height: 5,
+    tiles, history: Array(25).fill(null), generals: [0, 24], cities: targetCity ? [1] : [],
+    swamps, modifiers: [], scores: [{ i: 0, total: sourceArmy + targetArmy, tiles: 2, dead: false },
+      { i: 1, total: 10, tiles: 1, dead: false }] };
+};
+const ruleStrategy = (gameId: string, kind: 'gather' | 'capture_city'): StrategyIntentState => ({
+  active: { gameId, controlEpoch: 1, revision: 1, basedOnTurn: 1, expiresTurn: 999,
+    goal: { kind, target: { x: 1, y: 0 } },
+    constraints: {} },
+  status: 'following', reason: null, lastRevision: 1, lastRejection: null,
+});
+
+describe('city-half Python bridge rule metadata', () => {
+  it('proposes a swamp move before confirming the drained arrival frame', async () => {
+    const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent);
+    try {
+      const gameId = 'bridge-swamp';
+      await agent.decide(ruleObservation(gameId, 200, 30, 0, [1]), autonomous);
+      const proposed = await agent.decide(ruleObservation(gameId, 201, 30, 0, [1]),
+        ruleStrategy(gameId, 'gather'));
+      expect(proposed.decision).toMatchObject({ kind: 'move', move: { from: 0, to: 1 } });
+      const after = await agent.decide(ruleObservation(gameId, 202, 2, 28, [1]),
+        ruleStrategy(gameId, 'gather'));
+      expect(after.feedback?.status).toBe('following');
+    } finally { await agent.close(); }
+  }, 25_000);
+
+  it('proposes a real Defection attack before confirming the return frame', async () => {
+    const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent);
+    try {
+      const gameId = 'bridge-defection';
+      const strategy = ruleStrategy(gameId, 'capture_city');
+      const defection = { modifiers: [9] };
+      await agent.decide({ ...ruleObservation(gameId, 200, 100, 10, [], 1, true), ...defection }, autonomous);
+      const proposed = await agent.decide({ ...ruleObservation(gameId, 201, 100, 10, [], 1, true), ...defection }, strategy);
+      expect(proposed.decision).toMatchObject({ kind: 'move', move: { from: 0, to: 1 } });
+      const after = await agent.decide({ ...ruleObservation(gameId, 202, 12, 89, [], 0, true), ...defection }, strategy);
+      expect(after.feedback?.status).not.toBe('blocked');
+    } finally { await agent.close(); }
+  }, 25_000);
+});
+
+describe('city-half PythonChannel metadata comparison', () => {
+  const raw = (gameId: string, turn: number, sourceArmy: number, targetArmy: number,
+    swamps: number[], targetOwner: number, targetCity: boolean) => {
+    const armies = Array<number>(25).fill(0), terrain = Array<number>(25).fill(-1);
+    terrain[0] = 0; armies[0] = sourceArmy;
+    terrain[1] = targetOwner; armies[1] = targetArmy;
+    terrain[24] = 1; armies[24] = 10;
+    return { width: 5, height: 5, playerIndex: 0, playerCount: 2, turn, armies, terrain,
+      cities: targetCity ? [1] : [], generals: [0, 24], swamps, modifiers: [],
+      scores: [{ i: 0, total: sourceArmy + targetArmy, tiles: 2, dead: false },
+        { i: 1, total: 10, tiles: 1, dead: false }], gameId };
+  };
+  const active = (gameId: string, kind: 'gather' | 'capture_city'): StrategyIntentState => ({
+    active: { gameId, controlEpoch: 1, revision: 1, basedOnTurn: 1, expiresTurn: 999,
+      goal: { kind, target: { x: 1, y: 0 } }, constraints: {} },
+    status: 'following', reason: null, lastRevision: 1, lastRejection: null,
+  });
+  const autonomous: StrategyIntentState = { active: null, status: 'autonomous', reason: null,
+    lastRevision: 0, lastRejection: null };
+
+  async function run(gameId: string, swamps: number[], modifiers: number[], kind: 'gather' | 'capture_city',
+    targetOwner: number, targetCity: boolean, beforeArmy: number, beforeTarget: number,
+    afterArmy: number, afterTarget: number, afterOwner = targetOwner) {
+    const channel = new PythonChannel(GENERALS_DEFAULTS.agent.pythonExecutable,
+      fileURLToPath(new URL('../../src/agent/city-half/adapter.py', import.meta.url)), 5000);
+    try {
+      await channel.request({ kind: 'init', gameId, controlEpoch: 1, width: 5, height: 5,
+        playerIndex: 0, playerCount: 2, seed: 0, swamps, modifiers });
+      await channel.request({ kind: 'step', observation: raw(gameId, 200, beforeArmy, beforeTarget,
+        swamps, targetOwner, targetCity), context: { gameId, controlEpoch: 1, revision: 200 },
+        strategy: autonomous });
+      const proposed = await channel.request({ kind: 'step', observation: raw(gameId, 201, beforeArmy,
+        beforeTarget, swamps, targetOwner, targetCity), context: { gameId, controlEpoch: 1, revision: 201 },
+        strategy: active(gameId, kind) });
+      const after = await channel.request({ kind: 'step', observation: raw(gameId, 202, afterArmy,
+        afterTarget, swamps, afterOwner, targetCity), context: { gameId, controlEpoch: 1, revision: 202 },
+        strategy: active(gameId, kind) });
+      return { proposed, after };
+    } finally { await channel.close(); }
+  }
+
+  it('shows swamps changing the pending result after an explicitly proposed move', async () => {
+    const withMetadata = await run('channel-swamp', [1], [], 'gather', 0, false, 30, 0, 2, 28);
+    const without = await run('channel-swamp-plain', [], [], 'gather', 0, false, 30, 0, 2, 28);
+    expect(withMetadata.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect(without.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect((withMetadata.after as any).diagnostics.lastRejectedStep).toBeNull();
+    expect((without.after as any).diagnostics.lastRejectedStep).toMatchObject({
+      reason: 'own_destination_army_missing' });
+  }, 30_000);
+
+  it('shows Defection changing the pending result after an explicitly proposed attack', async () => {
+    const withMetadata = await run('channel-defection', [], [9], 'capture_city', 1, true, 100, 10, 12, 89, 0);
+    const without = await run('channel-defection-plain', [], [], 'capture_city', 1, true, 100, 10, 12, 89, 0);
+    expect(withMetadata.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect(without.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect((withMetadata.after as any).diagnostics.lastRejectedStep).toBeNull();
+    expect((without.after as any).diagnostics.lastRejectedStep).toMatchObject({
+      reason: 'destination_not_owned' });
+  }, 30_000);
+});
+
 describe('packaged city-half-1 Python policy', () => {
   const agents: CityHalfAgent[] = [];
   const create = () => { const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent); agents.push(agent); return agent; };

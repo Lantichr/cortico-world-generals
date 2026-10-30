@@ -141,7 +141,7 @@ describe('city-half-1 World control with a real Python process', () => {
   it('stops on unsupported terrain instead of submitting the backend proposal', async () => {
     await call('start_agent', { room: 'fixture' });
     send('game_start', { playerIndex: 0, teams: [0, 1] });
-    const map = [3, 1, 20, 0, 5, 0, -5, 1];
+    const map = [3, 1, 20, 0, 5, 0, -7, 1];
     send('game_update', { turn: 1, map_diff: [0, map.length, ...map], cities_diff: [0, 0], generals: [0, 2], scores: [] });
     await until(async () => (await status()).error !== null);
     expect(await status()).toMatchObject({ control: 'manual', error: expect.stringContaining('special terrain') });

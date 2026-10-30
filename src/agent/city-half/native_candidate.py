@@ -24,6 +24,25 @@ def _half(army, half):
     return army // 2 if half else army - 1
 
 
+def _swamp_wait_before(obs, index, turn_offset):
+    if not obs.is_swamp(index):
+        return 0
+    return max(0, (obs.turn + turn_offset - 1) // 2 - obs.turn // 2)
+
+
+def _swamp_arrival_loss(obs, index, turn_offset):
+    if not obs.is_swamp(index):
+        return 0
+    return 1 if (obs.turn + turn_offset) % 2 == 0 else 0
+
+
+def _own_arrival(obs, index, sent, turn_offset):
+    if not obs.is_swamp(index):
+        return obs.army(index) + sent
+    pickup = max(0, obs.army(index) - _swamp_wait_before(obs, index, turn_offset))
+    return pickup + sent - _swamp_arrival_loss(obs, index, turn_offset)
+
+
 def _reserve(constraints, index):
     return max(1, int(constraints.reserves.get(index, 1)))
 
@@ -69,7 +88,8 @@ def _native_path(gamemap, sources, target_tile, kind):
     return best_path
 
 
-def _exact_step(obs, constraints, current, dest, army, preferred_half, require_capture):
+def _exact_step(obs, constraints, current, dest, army, preferred_half, require_capture,
+                turn_offset=1):
     """Return (sent, half, arrival, kind) for one exact current-fact step, or None."""
     if army <= 1:
         return None
@@ -87,14 +107,15 @@ def _exact_step(obs, constraints, current, dest, army, preferred_half, require_c
             continue
         if obs.is_visible(dest):
             if obs.is_self(dest):
-                arrival = obs.army(dest) + sent
+                arrival = _own_arrival(obs, dest, sent, turn_offset)
             else:
                 if sent <= obs.army(dest):
                     if require_capture:
                         continue
                     arrival = 0
                 else:
-                    arrival = sent - obs.army(dest)
+                    arrival = max(0, sent - obs.army(dest)
+                                  - _swamp_arrival_loss(obs, dest, turn_offset))
         else:
             arrival = None
         options.append((sent, half, arrival))
@@ -254,7 +275,7 @@ def build_native_candidate(obs, gamemap, kind, target, constraints, risk, held=(
             full_can_take_first = full_sent > obs.army(dest)
             if raw_matches and raw_gate and full_can_take_first:
                 weakening = _exact_step(obs, constraints, current, dest, army, preferred,
-                                        require_capture=False)
+                                        require_capture=False, turn_offset=step_index + 1)
                 if weakening is not None and weakening[0] <= obs.army(dest):
                     sent, half, _ = weakening
                     next_move = {"from": current, "to": dest, "half": half}
@@ -271,7 +292,8 @@ def build_native_candidate(obs, gamemap, kind, target, constraints, risk, held=(
                 result["weakeningGuard"] = "raw_proposal_mismatch_or_source_corrected"
             elif not raw_gate:
                 result["weakeningGuard"] = "raw_move_hard_constraint"
-        split = _exact_step(obs, constraints, current, dest, army, preferred, require_capture=True)
+        split = _exact_step(obs, constraints, current, dest, army, preferred, require_capture=True,
+                            turn_offset=step_index + 1)
         if split is None:
             result["reason"] = "constraint_or_force_block"
             break
@@ -289,7 +311,7 @@ def build_native_candidate(obs, gamemap, kind, target, constraints, risk, held=(
             conditional = True
             if risk != "low" and step_index == 0:
                 split = _exact_step(obs, constraints, current, dest, army, preferred,
-                                    require_capture=False)
+                                    require_capture=False, turn_offset=step_index + 1)
                 if split is not None:
                     sent, half, _ = split
                     next_move = {"from": current, "to": dest, "half": half}
@@ -304,9 +326,14 @@ def build_native_candidate(obs, gamemap, kind, target, constraints, risk, held=(
             if sent <= obs.army(dest):
                 result["reason"] = "first_unowned_not_capturable"
                 break
-            arrival = sent - obs.army(dest)
+            arrival = sent - obs.army(dest) - _swamp_arrival_loss(obs, dest, step_index + 1)
         else:
-            arrival = obs.army(dest) + sent
+            arrival = _own_arrival(obs, dest, sent, step_index + 1)
+        if arrival <= 0:
+            result["reason"] = "destination_zero_army"
+            if step_index == 0:
+                next_move = None
+            break
         accounting.append({"tile": dest, "before": army, "sent": sent, "half": half,
                            "after": arrival, "captured": not obs.is_self(dest),
                            "visible": True})
