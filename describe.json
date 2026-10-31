@@ -749,7 +749,7 @@
     },
     {
       "name": "generals_join_private",
-      "description": "Send a request to join a Bot Server custom room.",
+      "description": "Send a request to join a custom room on the configured server.",
       "parameters": {
         "type": "object",
         "properties": {

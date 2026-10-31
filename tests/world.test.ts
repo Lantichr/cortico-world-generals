@@ -123,7 +123,8 @@ describe('GeneralsWorld with a local protocol server', () => {
   });
 
   it('joins a custom room, votes and registers a username through real socket packets', async () => {
-    expect(await call('join_private', { room: 'fixture room' })).toContain('fixture%20room');
+    const joined = JSON.parse(await call('join_private', { room: 'fixture room' }) as string);
+    expect(joined.url).toBe(`http://127.0.0.1:${(server.address() as AddressInfo).port}/games/fixture%20room`);
     await call('set_force_start', { enabled: true });
     await call('set_username', { username: '[Bot] Fixture' });
     await waitFor(() => packets.filter((p) => p.startsWith('42')).length === 3);

@@ -29,6 +29,12 @@ function roomOptions(state: GeneralsState): Record<string, unknown> {
   return state.start.options && typeof state.start.options === 'object' && !Array.isArray(state.start.options)
     ? state.start.options as Record<string, unknown> : {};
 }
+function roomUrl(serverUrl: string, room: string): string {
+  const server = new URL(serverUrl);
+  const host = server.hostname === 'botws.generals.io' ? 'bot.generals.io'
+    : server.hostname === 'ws.generals.io' ? 'generals.io' : server.host;
+  return `${server.protocol === 'wss:' ? 'https:' : 'http:'}//${host}/games/${encodeURIComponent(room)}`;
+}
 function roomModifiers(state: GeneralsState): number[] {
   const start = state.start.modifiers;
   const options = roomOptions(state).modifiers;
@@ -289,7 +295,7 @@ export class GeneralsWorld implements World {
           finally { this.reportAgent(true); }
           return this.strategyBrief();
         }),
-      tool('join_private', 'Send a request to join a Bot Server custom room.', ['act'], { room: { type: 'string', minLength: 1 } }, ['room'], (args) => {
+      tool('join_private', 'Send a request to join a custom room on the configured server.', ['act'], { room: { type: 'string', minLength: 1 } }, ['room'], (args) => {
         return this.joinRoom(args.room);
       }),
       tool('set_force_start', 'Set your force-start vote in the current custom room.', ['act'], { enabled: { type: 'boolean' } }, ['enabled'], (args) => {
@@ -519,7 +525,7 @@ export class GeneralsWorld implements World {
     this.room = room;
     this.lastError = null;
     this.phase = 'join-requested';
-    return { sent: 'join_private', room, url: `https://bot.generals.io/games/${encodeURIComponent(room)}` };
+    return { sent: 'join_private', room, url: roomUrl(this.cfg.serverUrl, room) };
   }
 
   private startAgent(args: Record<string, unknown>) {

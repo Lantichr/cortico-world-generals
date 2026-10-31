@@ -8,6 +8,8 @@ Owner: [`src/definition.ts`](src/definition.ts)、[`src/config.ts`](src/config.t
 
 此候选版面向 **World API 6**，已用 Cortico SDK 0.2.3 验收。原版宿主可使用手动工具、观战与自主 S1；[操作者暂停联动](docs/host-compatibility.md)为可选能力。玩家通过 `bot.generals.io` 加入 Bot Server 房间。
 
+连接兼容的本机服务器时，将 `worlds.generals.serverUrl` 设为它的 Engine.IO 4 WebSocket 地址，例如 `ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket`，再重启 World。本机地址的入房回执使用同地址的 HTTP 网页。仍需核对服务器支持的规则和大厅确认；连接成功不代表已经入房。
+
 ## 运行条件
 
 - 支持 World API 6 的 Cortico 宿主，Node.js 22.15 或更新版本。

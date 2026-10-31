@@ -8,6 +8,8 @@ A [Cortico](https://github.com/Pal-AI-Lab/Cortico) World for the generals.io Bot
 
 This release candidate targets **World API 6**, tested with Cortico SDK 0.2.3. Manual tools, the viewer and autonomous S1 work with the unmodified host. [Operator-pause integration](docs/host-compatibility.md) is optional. The package uses the Bot Server, with human players joining at `bot.generals.io`.
 
+For a compatible local server, set `worlds.generals.serverUrl` to its Engine.IO 4 WebSocket endpoint, such as `ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket`, and restart the World. Room receipts use the server's HTTP origin for local addresses. Supported rules and server admission still require verification on that server; an established connection alone does not confirm admission.
+
 ## Requirements
 
 - A Cortico host supporting World API 6, with Node.js 22.15 or later.
