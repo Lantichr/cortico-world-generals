@@ -189,6 +189,118 @@ class PendingRuleTest(unittest.TestCase):
             backend._verify_pending(2)
             self.assertEqual(backend.task["main"], expected_main)
 
+    def test_desert_source_omits_land_growth(self):
+        value = raw(turn=250)
+        value["terrain"][6], value["armies"][6] = 0, 1
+        value["terrain"][7], value["armies"][7] = 0, 11
+        value["deserts"] = [6]
+        pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                       source_was_self=True, target_was_self=True, target_army=10,
+                       target_owner=0, target_produces=False,
+                       **{"from": 6, "to": 7, "source_is_general": False,
+                          "source_swamp": False, "target_swamp": False,
+                          "source_desert": True, "target_desert": False})
+        backend = self.make_backend(value, pending)
+        backend._verify_pending(2)
+        self.assertEqual(backend.task["last_rejected"], "own_destination_army_missing")
+
+    def test_desert_target_omits_land_growth(self):
+        value = raw(turn=250)
+        value["terrain"][6], value["armies"][6] = 0, 2
+        value["terrain"][7], value["armies"][7] = 0, 10
+        value["deserts"] = [7]
+        pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                       source_was_self=True, target_was_self=True, target_army=10,
+                       target_owner=0, target_produces=False,
+                       **{"from": 6, "to": 7, "source_is_general": False,
+                          "source_swamp": False, "target_swamp": False,
+                          "source_desert": False, "target_desert": True})
+        backend = self.make_backend(value, pending)
+        backend._verify_pending(2)
+        self.assertEqual(backend.task["last_rejected"], "own_destination_army_missing")
+
+    def test_desert_city_keeps_production_without_land_growth(self):
+        value = raw(turn=250)
+        value["terrain"][6], value["armies"][6] = 0, 1
+        value["terrain"][7], value["armies"][7] = 0, 11
+        value["cities"] = [7]
+        value["deserts"] = [6, 7]
+        pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                       source_was_self=True, target_was_self=True, target_army=10,
+                       target_owner=0, target_produces=True,
+                       **{"from": 6, "to": 7, "source_is_general": False,
+                          "source_swamp": False, "target_swamp": False,
+                          "source_desert": True, "target_desert": True})
+        backend = self.make_backend(value, pending)
+        backend._verify_pending(2)
+        self.assertEqual(backend.task["last_rejected"], "own_destination_army_missing")
+
+    def test_desert_low_army_no_move_does_not_get_land_growth(self):
+        for half in (False, True):
+            value = raw(turn=250)
+            value["terrain"][6], value["armies"][6] = 0, 2
+            value["terrain"][7], value["armies"][7] = 0, 11
+            value["deserts"] = [6]
+            pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                           source_was_self=True, target_was_self=True, target_army=10,
+                           target_owner=0, target_produces=False,
+                           **{"from": 6, "to": 7, "half": half, "source_is_general": False,
+                              "source_swamp": False, "target_swamp": False,
+                              "source_desert": True, "target_desert": False})
+            backend = self.make_backend(value, pending)
+            backend._verify_pending(2)
+            self.assertEqual(backend.task["last_rejected"], "own_destination_army_missing")
+
+    def test_desert_low_army_executed_full_and_half(self):
+        for half in (False, True):
+            value = raw(turn=250)
+            value["terrain"][6], value["armies"][6] = 0, 1
+            value["terrain"][7], value["armies"][7] = 0, 12
+            value["deserts"] = [6]
+            pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                           source_was_self=True, target_was_self=True, target_army=10,
+                           target_owner=0, target_produces=False,
+                           **{"from": 6, "to": 7, "half": half, "source_is_general": False,
+                              "source_swamp": False, "target_swamp": False,
+                              "source_desert": True, "target_desert": False})
+            backend = self.make_backend(value, pending)
+            backend._verify_pending(2)
+            self.assertIsNone(backend.task["last_rejected"])
+            self.assertEqual(backend.task["main"], 7)
+
+    def test_desert_and_swamp_endpoint_combination(self):
+        value = raw(turn=250)
+        value["terrain"][6], value["armies"][6] = 0, 1
+        value["terrain"][7], value["armies"][7] = 0, 10
+        value["swamps"] = [7]
+        value["deserts"] = [6]
+        pending = dict(turn=249, revision=1, source_army=2, sent=1, source_produces=False,
+                       source_was_self=True, target_was_self=True, target_army=10,
+                       target_owner=0, target_produces=False,
+                       **{"from": 6, "to": 7, "source_is_general": False,
+                          "source_swamp": False, "target_swamp": True,
+                          "source_desert": True, "target_desert": False})
+        backend = self.make_backend(value, pending)
+        backend._verify_pending(2)
+        self.assertEqual(backend.task["last_rejected"], "own_destination_army_missing")
+
+    def test_desert_full_and_half_moves(self):
+        for sent, source_after, target_after in ((99, 1, 110), (50, 50, 61)):
+            value = raw(turn=250)
+            value["terrain"][6], value["armies"][6] = 0, source_after
+            value["terrain"][7], value["armies"][7] = 0, target_after
+            value["deserts"] = [6]
+            pending = dict(turn=249, revision=1, source_army=100, sent=sent,
+                           source_produces=False, source_was_self=True, target_was_self=True,
+                           target_army=10, target_owner=0, target_produces=False,
+                           **{"from": 6, "to": 7, "source_is_general": False,
+                              "source_swamp": False, "target_swamp": False,
+                              "source_desert": True, "target_desert": False})
+            backend = self.make_backend(value, pending)
+            backend._verify_pending(2)
+            self.assertIsNone(backend.task["last_rejected"])
+            self.assertEqual(backend.task["main"], 7)
+
     def test_target_swamp_natural_drain_is_not_a_weakening_attack(self):
         value = raw()
         value["terrain"][0], value["armies"][0] = 0, 1

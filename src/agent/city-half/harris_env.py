@@ -73,12 +73,13 @@ def general_pointers_changed(gamemap, data):
     return False
 
 
-def start_data(player_index, player_count, game_id, swamps=(), modifiers=()):
+def start_data(player_index, player_count, game_id, swamps=(), modifiers=(), deserts=()):
     return {
         "playerIndex": int(player_index),
         "usernames": ["player%d" % i for i in range(int(player_count))],
         "replay_id": str(game_id),
         "swamps": [int(index) for index in swamps],
+        "deserts": [int(index) for index in deserts],
         "modifiers": [int(modifier) for modifier in modifiers],
     }
 

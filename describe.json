@@ -430,7 +430,7 @@
     },
     {
       "name": "generals_start_agent",
-      "description": "Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory and Swamp are accepted only without a modifier; modifier combinations are rejected. S1 chooses goals and plays without model replies. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.",
+      "description": "Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. S1 chooses goals and plays without model replies. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.",
       "parameters": {
         "type": "object",
         "properties": {

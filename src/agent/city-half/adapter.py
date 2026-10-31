@@ -31,7 +31,7 @@ class Adapter:
         self.height = int(request["height"])
         self.start = start_data(request["playerIndex"], int(request["playerCount"]),
                                 request.get("gameId", "local"), request.get("swamps", []),
-                                request.get("modifiers", []))
+                                request.get("modifiers", []), request.get("deserts", []))
         self.game = None
         self.backend = Backend(
             game_id=request.get("gameId", "local"),
@@ -44,6 +44,7 @@ class Adapter:
             control_epoch=int(request.get("controlEpoch", 1)),
             modifiers=request.get("modifiers", []),
             swamps=request.get("swamps", []),
+            deserts=request.get("deserts", []),
         )
         return {
             "implementation": IMPLEMENTATION,

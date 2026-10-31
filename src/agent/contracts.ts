@@ -37,6 +37,7 @@ export interface AgentObservation {
   cities?: number[];
   /** Static room metadata used by the city-half bridge. Current tile facts remain in `tiles`. */
   swamps?: number[];
+  deserts?: number[];
   modifiers?: number[];
   scores: unknown[];
   playerLifecycle?: AgentPlayerLifecycle[];

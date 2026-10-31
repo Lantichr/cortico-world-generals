@@ -60,6 +60,47 @@ describe('city-half rule metadata gates', () => {
     expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).not.toThrow();
   });
 
+  it('allows desert metadata without a modifier', () => {
+    const value = state([], [], [0, -1, 1]);
+    value.start.deserts = [2];
+    const world = new GeneralsWorld({ ...GENERALS_DEFAULTS,
+      agent: { ...GENERALS_DEFAULTS.agent, backend: 'city-half-1' } }, 'test-user', 'UTC');
+    (world as unknown as { state: GeneralsState }).state = value;
+    expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).not.toThrow();
+  });
+
+  it('rejects desert metadata combined with a modifier', () => {
+    const value = state([], [0], [0, -1, 1]);
+    value.start.deserts = [2];
+    const world = new GeneralsWorld({ ...GENERALS_DEFAULTS,
+      agent: { ...GENERALS_DEFAULTS.agent, backend: 'city-half-1' } }, 'test-user', 'UTC');
+    (world as unknown as { state: GeneralsState }).state = value;
+    expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).toThrow(/combining/);
+  });
+
+  it('rejects an illegal desert index', () => {
+    const value = state([], [], [0, -1, 1]);
+    value.start.deserts = [99];
+    const world = new GeneralsWorld({ ...GENERALS_DEFAULTS,
+      agent: { ...GENERALS_DEFAULTS.agent, backend: 'city-half-1' } }, 'test-user', 'UTC');
+    (world as unknown as { state: GeneralsState }).state = value;
+    expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).toThrow(/Invalid desert/);
+  });
+
+  it('keeps the strict simulation desert rejection', () => {
+    const value = state([], [], [0, -1, 1]);
+    value.start.deserts = [2];
+    expect(() => createSimulationBoard(value)).toThrow(/deserts/i);
+  });
+
+  it('keeps the legacy World desert rejection', () => {
+    const value = state([], [], [0, -1, 1]);
+    value.start.deserts = [2];
+    const world = new GeneralsWorld(GENERALS_DEFAULTS, 'test-user', 'UTC');
+    (world as unknown as { state: GeneralsState }).state = value;
+    expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).toThrow(/deserts/i);
+  });
+
   it('rejects an unsupported modifier combination under city-half', () => {
     const value = state([], [7], [0, -1, 1]);
     const world = new GeneralsWorld({ ...GENERALS_DEFAULTS,

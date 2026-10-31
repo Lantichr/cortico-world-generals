@@ -62,6 +62,7 @@ class Observation:
         self.generals = [int(value) for value in raw["generals"]]
         self.cities = {int(value) for value in raw.get("cities", [])}
         self.swamps = {int(value) for value in raw.get("swamps", [])}
+        self.deserts = {int(value) for value in raw.get("deserts", [])}
         self.modifiers = {int(value) for value in raw.get("modifiers", [])}
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.visible = [value not in (TILE_FOG, TILE_OBSTACLE) for value in self.terrain]
@@ -81,6 +82,9 @@ class Observation:
 
     def is_swamp(self, index):
         return index in self.swamps
+
+    def is_desert(self, index):
+        return index in self.deserts
 
     def army(self, index):
         return self.armies[index]
@@ -157,7 +161,7 @@ def _parse_preferences(active):
 
 class Backend:
     def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
-                 modifiers=None, swamps=None):
+                 modifiers=None, swamps=None, deserts=None):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -170,6 +174,7 @@ class Backend:
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
         self.swamps = {int(value) for value in (swamps or [])}
+        self.deserts = {int(value) for value in (deserts or [])}
         self.active_revision = 0
         self.last_revision = 0
         self.completed_revision = None
@@ -218,7 +223,7 @@ class Backend:
             "constraints": ["avoidTiles", "reserves", "gather_defend_target_hold"],
             "constraint_scope": "every_submitted_move_including_preemption_and_fallback",
             "rule_flags": {"leapfrog": self.leapfrog, "defection": self.defection,
-                           "swamps": sorted(self.swamps)},
+                           "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
             "current_facts": "raw_observation",
             "preemption": ["emergency_general_defense", "one_step_general_capture"],
             "task_persistence": True,
@@ -571,8 +576,10 @@ class Backend:
             "source_produces": self._produces(move["from"]),
             "source_is_general": self.obs.generals[self.player_index] == move["from"],
             "source_swamp": self.obs.is_swamp(move["from"]),
+            "source_desert": self.obs.is_desert(move["from"]),
             "target_was_self": self.obs.is_self(move["to"]),
             "target_swamp": self.obs.is_swamp(move["to"]),
+            "target_desert": self.obs.is_desert(move["to"]),
             "target_produces": self._produces(move["to"]),
             "target_army": self.obs.army(move["to"]),
             "target_owner": self.obs.owner[move["to"]],
@@ -693,10 +700,11 @@ class Backend:
         reason = "step_not_confirmed"
         ticks = self._production_ticks(pending["turn"], obs.turn)
         land = self._land_ticks(pending["turn"], obs.turn) if pending["source_was_self"] else 0
-        # Source upper bound: it can lose the sent armies, natural swamp drain, and gain at most
-        # city/general production plus land growth. A no-move swamp frame must fail to pay.
+        source_land = 0 if pending.get("source_desert") else land
+        # Source upper bound: it can lose the sent armies and gain at most city/general
+        # production plus land growth. A desert source earns no land growth.
         source_expected = pending["source_army"] - pending["sent"] + (
-            ticks if pending["source_produces"] else 0) + land
+            ticks if pending["source_produces"] else 0) + source_land
         if pending.get("source_swamp"):
             source_expected -= ticks
             source_expected = max(0, source_expected)
@@ -713,9 +721,16 @@ class Backend:
             if source_owned or pending.get("source_swamp") else True
         if pending["target_was_self"]:
             swamp_involved = pending.get("source_swamp") or pending.get("target_swamp")
+            desert_involved = pending.get("source_desert") or pending.get("target_desert")
             target_swamp_drain = ticks if pending.get("target_swamp") else 0
-            target_production = ticks if swamp_involved and pending.get("target_produces") else 0
-            target_land = land if swamp_involved else 0
+            target_production = ticks if (swamp_involved or desert_involved) \
+                and pending.get("target_produces") else 0
+            if pending.get("target_desert"):
+                target_land = 0
+            elif swamp_involved or desert_involved:
+                target_land = self._land_ticks(pending["turn"], obs.turn)
+            else:
+                target_land = 0
             expected = max(0, pending["target_army"] + pending["sent"]
                            + target_production + target_land - target_swamp_drain)
             if expected > 0 and obs.is_self(pending["to"]) and obs.army(pending["to"]) >= expected and source_paid:
@@ -1603,7 +1618,7 @@ class Backend:
         diagnostics = {"epoch": epoch, "turn": self.obs.turn, "activeRevision": self.active_revision,
                        "contextRevision": revision, "sameFrame": same_frame, "staleContext": False,
                        "rules": {"leapfrog": self.leapfrog, "defection": self.defection,
-                                 "swamps": sorted(self.swamps)},
+                                 "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
                        "knownGenerals": dict(self.known_generals), "lastRejectedStep": self.last_rejected_step}
         if intent is None:
             constraints = Constraints()

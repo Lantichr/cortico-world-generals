@@ -19,7 +19,7 @@ const observation = (turn: number, players = 2): AgentObservation => ({
 });
 
 const ruleObservation = (gameId: string, turn: number, sourceArmy: number, targetArmy: number,
-  swamps: number[], targetOwner = 0, targetCity = false): AgentObservation => {
+  swamps: number[], targetOwner = 0, targetCity = false, deserts: number[] = []): AgentObservation => {
   const tiles = Array.from({ length: 25 }, (_, index) => ({
     index, x: index % 5, y: Math.floor(index / 5),
     terrain: index === 0 ? 0 : index === 1 ? targetOwner : index === 24 ? 1 : -1,
@@ -29,7 +29,7 @@ const ruleObservation = (gameId: string, turn: number, sourceArmy: number, targe
   }));
   return { gameId, controlEpoch: 1, revision: turn, playerIndex: 0, turn, width: 5, height: 5,
     tiles, history: Array(25).fill(null), generals: [0, 24], cities: targetCity ? [1] : [],
-    swamps, modifiers: [], scores: [{ i: 0, total: sourceArmy + targetArmy, tiles: 2, dead: false },
+    swamps, deserts, modifiers: [], scores: [{ i: 0, total: sourceArmy + targetArmy, tiles: 2, dead: false },
       { i: 1, total: 10, tiles: 1, dead: false }] };
 };
 const ruleStrategy = (gameId: string, kind: 'gather' | 'capture_city'): StrategyIntentState => ({
@@ -40,6 +40,20 @@ const ruleStrategy = (gameId: string, kind: 'gather' | 'capture_city'): Strategy
 });
 
 describe('city-half Python bridge rule metadata', () => {
+  it('serializes Desert through public CityHalfAgent observations and keeps main at a rejected source', async () => {
+    const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent);
+    try {
+      const gameId = 'bridge-desert';
+      await agent.decide(ruleObservation(gameId, 248, 2, 10, [], 0, false, [0]), autonomous);
+      const proposed = await agent.decide(ruleObservation(gameId, 249, 2, 10, [], 0, false, [0]),
+        ruleStrategy(gameId, 'gather'));
+      expect(proposed.decision).toMatchObject({ kind: 'move', move: { from: 0, to: 1 } });
+      const after = await agent.decide(ruleObservation(gameId, 250, 3, 11, [], 0, false, [0]),
+        ruleStrategy(gameId, 'gather'));
+      expect(after.decision.execution?.mainTile).toBe(0);
+    } finally { await agent.close(); }
+  }, 25_000);
+
   it('proposes a swamp move before confirming the drained arrival frame', async () => {
     const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent);
     try {
@@ -71,13 +85,13 @@ describe('city-half Python bridge rule metadata', () => {
 
 describe('city-half PythonChannel metadata comparison', () => {
   const raw = (gameId: string, turn: number, sourceArmy: number, targetArmy: number,
-    swamps: number[], targetOwner: number, targetCity: boolean) => {
+    swamps: number[], targetOwner: number, targetCity: boolean, deserts: number[] = []) => {
     const armies = Array<number>(25).fill(0), terrain = Array<number>(25).fill(-1);
     terrain[0] = 0; armies[0] = sourceArmy;
     terrain[1] = targetOwner; armies[1] = targetArmy;
     terrain[24] = 1; armies[24] = 10;
     return { width: 5, height: 5, playerIndex: 0, playerCount: 2, turn, armies, terrain,
-      cities: targetCity ? [1] : [], generals: [0, 24], swamps, modifiers: [],
+      cities: targetCity ? [1] : [], generals: [0, 24], swamps, deserts, modifiers: [],
       scores: [{ i: 0, total: sourceArmy + targetArmy, tiles: 2, dead: false },
         { i: 1, total: 10, tiles: 1, dead: false }], gameId };
   };
@@ -109,6 +123,30 @@ describe('city-half PythonChannel metadata comparison', () => {
       return { proposed, after };
     } finally { await channel.close(); }
   }
+
+  it('carries desert metadata into a real Python pending decision', async () => {
+    const execute = async (deserts: number[]) => {
+      const channel = new PythonChannel(GENERALS_DEFAULTS.agent.pythonExecutable,
+        fileURLToPath(new URL('../../src/agent/city-half/adapter.py', import.meta.url)), 5000);
+      try {
+        await channel.request({ kind: 'init', gameId: 'channel-desert', controlEpoch: 1, width: 5,
+          height: 5, playerIndex: 0, playerCount: 2, seed: 0, swamps: [], deserts, modifiers: [] });
+        await channel.request({ kind: 'step', observation: raw('channel-desert', 248, 2, 10, [], 0, false, deserts),
+          context: { gameId: 'channel-desert', controlEpoch: 1, revision: 248 }, strategy: autonomous });
+        const proposed = await channel.request({ kind: 'step', observation: raw('channel-desert', 249, 2, 10, [], 0, false, deserts),
+          context: { gameId: 'channel-desert', controlEpoch: 1, revision: 249 }, strategy: active('channel-desert', 'gather') });
+        const after = await channel.request({ kind: 'step', observation: raw('channel-desert', 250, 3, 11, [], 0, false, deserts),
+          context: { gameId: 'channel-desert', controlEpoch: 1, revision: 250 }, strategy: active('channel-desert', 'gather') });
+        return { proposed, after };
+      } finally { await channel.close(); }
+    };
+    const withDesert = await execute([0]), without = await execute([]);
+    expect(withDesert.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect(without.proposed.move).toMatchObject({ from: 0, to: 1 });
+    expect((withDesert.after as any).diagnostics.lastRejectedStep).toMatchObject({
+      reason: 'own_destination_army_missing' });
+    expect((without.after as any).diagnostics.lastRejectedStep).toBeNull();
+  }, 30_000);
 
   it('shows swamps changing the pending result after an explicitly proposed move', async () => {
     const withMetadata = await run('channel-swamp', [1], [], 'gather', 0, false, 30, 0, 2, 28);

@@ -66,7 +66,7 @@ The read-only viewer listens on `127.0.0.1`. It shows the current fog view, play
 
 ## Boundaries
 
-- S1 supports confirmed standard and City-State 1v1 and free-for-all rules. The optional city-half-1 backend also accepts Lookout/Observatory and Swamp without a modifier, plus Leapfrog-only or Defection-only games; modifier combinations and other unsupported rules, allied transfers and tunnels stop autonomous control.
+- S1 supports confirmed standard and City-State 1v1 and free-for-all rules. The optional city-half-1 backend also accepts Lookout/Observatory, Swamp and Desert without a modifier, plus Leapfrog-only or Defection-only games; modifier combinations and other unsupported rules, allied transfers and tunnels stop autonomous control.
 - Without optional pause integration, the host's global pause leaves S1 running. Use `generals_stop_agent` to revoke delegation and request queue clearing, or deactivate the World. The remote game continues; processed moves cannot be recalled.
 - There is no automatic reconnection. Restarting the World creates a fresh connection without restoring the room, start vote, delegation or intent.
 - Current observations, last-seen facts and policy estimates have separate meanings. Hidden armies are not refreshed from history.
