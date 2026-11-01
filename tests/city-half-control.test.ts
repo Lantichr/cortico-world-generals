@@ -128,6 +128,7 @@ describe('city-half-1 World control with a real Python process', () => {
     } finally { release(); }
     if (change === 'map') {
       await until(async () => (await status()).lastDecision?.observedTurn === 3);
+      await until(() => attacks().length === 1);
       expect(attacks()).toHaveLength(1);
       expect((await status()).pendingAction.observedTurn).toBe(3);
     } else {
