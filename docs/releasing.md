@@ -36,6 +36,7 @@ The package ships `src/`, `describe.json`, documentation, examples, the host pat
 development tools, dependencies, account identifiers and deployment data stay out of the tarball.
 Review the Git tree and the pack listing before publication. An initial repository should contain
 the extension's source history, without importing the parent framework's unrelated history.
+`src/.npmignore` excludes Python bytecode caches even after local S1 runs; `check:package` rejects them.
 
 Checks require Python 3.10+ and run the packaged city-half-1 subprocess without pip dependencies.
 The tarball includes its Python policy, the required Harris source subset and MIT notice, and

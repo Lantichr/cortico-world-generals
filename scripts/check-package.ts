@@ -209,7 +209,8 @@ try {
   const files = new Set(packed.files.map(({ path }) => path));
   for (const file of required) assert.ok(files.has(file), `npm tarball is missing ${file}`);
   for (const file of files) {
-    assert.ok(!/(^|\/)(?:node_modules|\.git|scratch|deployments|tools|\.cache)(\/|$)/.test(file), `Private directory in tarball: ${file}`);
+    assert.ok(!/(^|\/)(?:node_modules|\.git|scratch|deployments|tools|\.cache|__pycache__)(\/|$)/.test(file), `Private directory in tarball: ${file}`);
+    assert.ok(!/\.py[cod]$/.test(file), `Python bytecode in tarball: ${file}`);
     assert.ok(!/(^|\/)\.env(?:\.|$)/.test(file), `Environment file in tarball: ${file}`);
   }
   execFileSync('tar', ['-xzf', join(temporary, packed.filename), '-C', temporary]);
