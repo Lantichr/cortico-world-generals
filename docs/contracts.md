@@ -73,7 +73,7 @@ Gather results include coordinate `moves` suitable for `generals_queue_moves`, `
 
 ## Control and strategic intents
 
-The default control mode is `manual`. Autonomous delegation works on unmodified Cortico 0.2.3; [host pause integration](host-compatibility.md) is optional.
+The default prompt uses S2 strategic control over S1. Before explicit one-game delegation, runtime control is `manual`. Autonomous delegation works on unmodified Cortico 0.2.3; [host pause integration](host-compatibility.md) is optional.
 
 `generals_agent_status`, `generals_observe.agent` and `generals_strategy_brief` include `operatorPauseLinked`, which becomes true after the host forwards a pause notification. `operatorPaused=false` only says this World is not currently blocking actions; it does not establish integration. Without integration, global pause leaves S1 running. With integration, pause stops new movement and autonomous start votes, invalidates the decision and intent, and requests queue clearing; resume retains delegation with a new control epoch. Use `generals_stop_agent` to revoke delegation and request queue clearing, or deactivate the World to stop its local engine. The remote game continues, and processed moves cannot be recalled.
 

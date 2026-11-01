@@ -2,8 +2,9 @@ Owner: [`src/agent/city-half.ts`](../src/agent/city-half.ts), [`src/agent/python
 
 # city-half-1 backend
 
-Select `worlds.generals.agent.backend="city-half-1"` and restart the World. Existing
-configurations keep `legacy`. Python 3.10 or later must be available to the host process;
+`worlds.generals.agent.backend` defaults to `city-half-1` in rc.4. An explicit `legacy`
+selection is retained. Configurations without a backend also select city-half-1 on upgrade.
+Python 3.10 or later must be available to the host process;
 `pythonExecutable` accepts a command name or full executable path, with no shell arguments.
 No pip packages are needed. Tools, account configuration and one-game delegation stay the same.
 
@@ -61,8 +62,9 @@ and planning) retain their stricter standard/City-State model.
 
 ## Configuration migration
 
-Old configuration files load through defaults without a rewrite. To record the defaults or
-select the new backend explicitly, use the migration shipped in the package directory:
+To preserve the pre-rc.4 backend when upgrading a config with no backend field, run the
+shipped migration without a backend flag. It records `legacy` for that case and preserves
+existing explicit selections. To select city-half-1 explicitly:
 
 ```sh
 node compat/migrate-city-half.mjs /path/to/config.json --city-half-1
@@ -71,14 +73,16 @@ node compat/migrate-city-half.mjs /path/to/config.json --city-half-1 --write
 
 The first command is a dry run. `--write` creates a sibling `.bak` and atomically replaces
 the config. Other settings and account identifiers are retained. Omit `--city-half-1` to
-fill missing fields while preserving the selected backend.
+record the pre-rc.4 legacy default for missing backend fields while preserving explicit selections.
+Use `--legacy` to select legacy explicitly. Both backend flags together are rejected.
 
 ## 中文
 
-在部署配置中设置 `worlds.generals.agent.backend="city-half-1"`，重启 World 后使用原有
+rc.4 默认使用 `city-half-1`；显式配置的 legacy 保留。重启 World 后使用原有
 `generals_start_agent` 委托。宿主进程需要能运行 Python 3.10+；Windows 可将
 `pythonExecutable` 写成 `C:\\Python312\\python.exe` 这样的完整路径。无需安装 pip 依赖。
-旧配置默认保留 legacy，不会自动切换策略。
+旧配置未指定 backend 时也使用新默认值；若需保留旧策略，在升级前运行不带后端标记的迁移命令，
+将旧默认值写为显式 legacy；`--legacy` 可显式切回旧后端。
 
 S2 仍使用七种结构化目标；摘要新增后端、执行模式、阶段、主力位置和分配格数。
 紧急防守可抢占任务，但不能静默违反留守和禁行约束。进程出错或超时会停止 S1 并报告错误。

@@ -1,4 +1,4 @@
-/** Adds explicit backend defaults to a deployment config; dry-run unless --write is supplied. */
+/** Records the pre-rc.4 backend for old configs, or selects a backend explicitly; dry-run by default. */
 import { copyFileSync, readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -23,11 +23,12 @@ export function migrateConfig(input, backend) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), file = args[0];
   const options = args.slice(1);
-  if (!file || options.some((value) => !['--write', '--city-half-1'].includes(value))) {
-    throw new Error('Usage: node compat/migrate-city-half.mjs <config.json> [--city-half-1] [--write]');
+  if (!file || options.some((value) => !['--write', '--city-half-1', '--legacy'].includes(value))
+    || options.includes('--city-half-1') && options.includes('--legacy')) {
+    throw new Error('Usage: node compat/migrate-city-half.mjs <config.json> [--city-half-1 | --legacy] [--write]');
   }
   const target = resolve(file), before = readFileSync(target, 'utf8'), parsed = JSON.parse(before);
-  const result = migrateConfig(parsed, options.includes('--city-half-1') ? 'city-half-1' : undefined);
+  const result = migrateConfig(parsed, options.includes('--city-half-1') ? 'city-half-1' : options.includes('--legacy') ? 'legacy' : undefined);
   if (JSON.stringify(parsed) === JSON.stringify(result)) console.log('Configuration already matches; no files changed.');
   else if (!options.includes('--write')) console.log(`Dry run: would update ${target}; use --write to create a backup and replace it.`);
   else {

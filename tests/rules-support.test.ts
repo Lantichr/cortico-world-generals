@@ -96,7 +96,7 @@ describe('city-half rule metadata gates', () => {
   it('keeps the legacy World desert rejection', () => {
     const value = state([], [], [0, -1, 1]);
     value.start.deserts = [2];
-    const world = new GeneralsWorld(GENERALS_DEFAULTS, 'test-user', 'UTC');
+    const world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' } }, 'test-user', 'UTC');
     (world as unknown as { state: GeneralsState }).state = value;
     expect(() => (world as unknown as { assertAgentRules(): void }).assertAgentRules()).toThrow(/deserts/i);
   });

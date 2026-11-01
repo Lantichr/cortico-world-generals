@@ -87,7 +87,7 @@ async function smoke(definition: WorldDefinition<GeneralsConfigSection>, backend
     context.cfg.connectTimeoutMs = 5000;
     context.cfg.snapshotIntervalMs = 0;
     context.cfg.viewer = { enabled: true, port: 0 };
-    context.cfg.agent = { ...context.cfg.agent, backend };
+    if (backend === 'legacy') context.cfg.agent.backend = backend;
     context.secret = () => 'package-smoke-account';
     const store = new JsonlEventStore({ dataDir: join(temporary, 'events'), run: 'r-20260101-000000-package' });
     const host: WorldHost = {

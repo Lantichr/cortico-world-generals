@@ -4,6 +4,8 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 ## 0.1.0-rc.4
 
+- Default to city-half-1 and the S2-goal/S1-execution workflow; Python 3.10+ is required. Explicit legacy selections remain valid; use the shipped migration to preserve the old default for omitted backend fields.
+
 - Confirm Lookout, Observatory, Leapfrog and Defection actions against current observations.
 - Account for Desert growth without changing ordinary-map decisions.
 - Build room links from the configured server URL, including local servers.

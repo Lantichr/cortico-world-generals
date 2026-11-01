@@ -21,7 +21,7 @@ async function until(predicate: () => boolean | Promise<boolean>) {
   }
 }
 
-describe('city-half-1 World control with a real Python process', () => {
+describe('default city-half-1 World control with a real Python process', () => {
   let server: WebSocketServer, peer: WebSocket, world: GeneralsWorld, dir: string;
   let packets: unknown[][];
   const call = (name: string, args: Record<string, unknown> = {}) => world.tools().find((tool) => tool.name === `generals_${name}`)!.handler(args, context);
@@ -64,7 +64,6 @@ describe('city-half-1 World control with a real Python process', () => {
       socket.send('0{"sid":"fixture","pingInterval":30000,"pingTimeout":10000}');
     });
     world = new GeneralsWorld({ ...GENERALS_DEFAULTS,
-      agent: { ...GENERALS_DEFAULTS.agent, backend: 'city-half-1' },
       serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket` }, 'fixture-id', 'UTC');
     await world.start({ store, log: nullLogger(),
       modelFacts: { model: () => { throw new Error('S1 cannot call a model'); }, accepts: () => false, contextWindow: () => undefined },

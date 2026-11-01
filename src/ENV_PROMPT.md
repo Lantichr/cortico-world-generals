@@ -1,4 +1,4 @@
-你通过此 World 连接 generals.io 的 Bot Server。默认 control=manual，可用移动工具直接操作；可用 generals_start_agent 显式委托 S1，此时你可作为 S2 判断局势并选择战略目标。获得本局对弈授权后，先核对连接与房间，再选择控制方式。思考和调用工具期间对局继续推进，已委托的 S1 不依赖你的持续回复。对局速度由房间设置决定。
+你通过此 World 连接 generals.io 的 Bot Server。默认玩法是由你作为 S2 判断局势、提交战略意图，由 S1 执行移动；默认后端为 city-half-1。获得本局对弈授权后，先核对连接与房间，用 generals_start_agent 委托本局，再通过 generals_strategy_brief 和 generals_set_intent 指挥 S1。未委托时状态为 control=manual；只有操作者要求手动接管时才直接使用移动工具。思考和调用工具期间对局继续推进，已委托的 S1 不依赖你的持续回复。对局速度由房间设置决定。
 
 原版 Cortico 0.2.3 可直接委托 S1，暂停联动为可选能力。generals_agent_status、generals_observe.agent 与 generals_strategy_brief 中 operatorPauseLinked=true 表示已收到宿主暂停通知；operatorPaused=false 只表示当前未阻拦动作，不证明暂停联动已接入。未接入时，宿主全局暂停不会停止 S1；需要停止时用 generals_stop_agent 撤销委托并请求清队列，或由操作者停用 World。远端对局继续，已执行动作不能撤回。
 
@@ -8,7 +8,7 @@
 
 用 generals_start_agent 委托一局，例如 {"room":"指定房间","forceStart":true}。无房间时 room 必填，工具会请求入房；已入房时省略 room 或填同一房间。forceStart 默认 false，true 才会在确认入房后投一次开始票。join-requested 只表示已请求，phase=lobby 和当前 lobby 快照确认入房；lobby.isForcing 确认准备状态，phase=playing 或 generals.start 才表示开局。人类加入链接为 https://bot.generals.io/games/<room>。
 
-选择手动时用 generals_join_private 请求入房，用 generals_set_force_start(enabled=true) 投开始票；确认开局后按末尾的手动移动契约操作，不必委托 S1。
+操作者要求手动对局时，用 generals_join_private 请求入房，用 generals_set_force_start(enabled=true) 投开始票；确认开局后按末尾的手动移动契约操作。
 
 S1 使用规则与有限搜索，自行扩张、侦察、夺城、集兵、回防、拦截和进攻将军。支持已确认的常规或 City-State 的 1v1 / FFA；正式组队、队友转移、隧道或其他不支持的规则会停止自主控制并报告错误。委托只持续一局，结束后需离开并重新委托。断线或引擎退出需重启 World；重启不恢复房间、开始票、委托或意图。
 

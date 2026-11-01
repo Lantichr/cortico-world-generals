@@ -50,7 +50,7 @@ describe('GeneralsWorld with a local protocol server', () => {
       socket.send('0' + JSON.stringify({ sid: 'fixture', pingInterval: 50, pingTimeout: 1000 }));
     });
     const port = (server.address() as AddressInfo).port;
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 0 }, 'private-fixture-id', 'UTC');
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' }, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 0 }, 'private-fixture-id', 'UTC');
     await world.start(host);
   });
 
@@ -380,7 +380,7 @@ describe('GeneralsWorld with a local protocol server', () => {
     expect(JSON.parse(await call('observe') as string)).toMatchObject({ room: 'fixture-room', lobby });
     await world.stop();
     const port = (server.address() as AddressInfo).port;
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket` }, 'private-fixture-id', 'UTC');
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' }, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket` }, 'private-fixture-id', 'UTC');
     await world.start(host);
     const events = store.range({ source: 'generals' });
     expect(events.some((event) => event.type === 'generals.lobby' && event.meta?.event === 'queue_update')).toBe(true);
@@ -432,7 +432,7 @@ describe('GeneralsWorld with a local protocol server', () => {
   it('limits event creation while observe and deferred rendering read updates between events', async () => {
     await world.stop();
     const port = (server.address() as AddressInfo).port;
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 60_000 }, 'private-fixture-id', 'UTC');
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' }, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 60_000 }, 'private-fixture-id', 'UTC');
     await world.start(host);
     await startGame();
     const map = [2, 1, 5, 0, 0, -3];
@@ -800,7 +800,7 @@ describe('GeneralsWorld with a local protocol server', () => {
   it('delivers AFK score changes immediately despite map throttling without repeating unchanged warnings', async () => {
     await world.stop();
     const port = (server.address() as AddressInfo).port;
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 60_000 }, 'private-fixture-id', 'UTC');
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' }, serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`, snapshotIntervalMs: 60_000 }, 'private-fixture-id', 'UTC');
     await world.start(host);
     await startGame();
     const map = [2, 1, 7, 0, 0, -1];

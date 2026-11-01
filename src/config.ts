@@ -23,7 +23,7 @@ export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   connectTimeoutMs: 15_000,
   snapshotIntervalMs: 2000,
   viewer: { enabled: true, port: 0 },
-  agent: { backend: 'legacy', pythonExecutable: 'python', pythonTimeoutMs: 5000,
+  agent: { backend: 'city-half-1', pythonExecutable: 'python', pythonTimeoutMs: 5000,
     decisionBudgetMs: 50, maxSearchNodes: 4000, reportIntervalMs: 10_000 },
 };
 
@@ -61,7 +61,7 @@ export const GENERALS_CONFIG_GROUP: ConfigGroup = {
       },
       'worlds.generals.agent.backend': {
         type: 'string', enum: ['legacy', 'city-half-1'], title: 'S1 后端', 'x-hot': false,
-        description: 'city-half-1 使用随包提供的 Harris 策略和 S2 执行层，需要 Python 3.10+；重启 World 生效。',
+        description: '默认 city-half-1，使用随包提供的 Harris 策略和 S2 执行层，需要 Python 3.10+；legacy 保留原策略。重启 World 生效。',
       },
       'worlds.generals.agent.pythonExecutable': {
         type: 'string', title: 'Python 可执行文件', 'x-hot': false,

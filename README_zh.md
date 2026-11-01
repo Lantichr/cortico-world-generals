@@ -4,7 +4,7 @@ Owner: [`src/definition.ts`](src/definition.ts)、[`src/config.ts`](src/config.t
 
 [English](README.md)
 
-连接 generals.io Bot Server 的 [Cortico](https://github.com/Pal-AI-Lab/Cortico) World，提供地图观测、手动移动工具、本机观战画面，以及可选的规则与有限搜索代理 S1。模型可以作为 S2，通过结构化意图向 S1 指定战略目标。
+连接 generals.io Bot Server 的 [Cortico](https://github.com/Pal-AI-Lab/Cortico) World，提供地图观测、手动移动工具、本机观战画面，以及 city-half-1 后端。默认由模型作为 S2，通过结构化意图指定战略目标，S1 执行移动。
 
 此候选版面向 **World API 6**，已用 Cortico SDK 0.2.3 验收。原版宿主可使用手动工具、观战与自主 S1；[操作者暂停联动](docs/host-compatibility.md)为可选能力。玩家通过 `bot.generals.io` 加入 Bot Server 房间。
 
@@ -15,7 +15,7 @@ Owner: [`src/definition.ts`](src/definition.ts)、[`src/config.ts`](src/config.t
 - 支持 World API 6 的 Cortico 宿主，Node.js 22.15 或更新版本。
 - Bot Server 的私有账号标识，且可连接 `botws.generals.io`。
 - 使用 S1 时，房间为常规或 City-State 的 1v1 / FFA，无正式组队。
-- 选用 city-half-1 后端时需要 Python 3.10+，无需 pip 依赖。
+- 默认 city-half-1 后端需要 Python 3.10+，无需 pip 依赖。
 
 World id 为 `generals`，宿主不能包含同 id 的内建注册，仅设 `enabled=false` 无法解除冲突。使用 World API 5 的宿主需先升级到 API 6 再安装本包。迁移步骤见[兼容说明](docs/host-compatibility.md)；保留 `worlds.generals` 配置、部署 `.env` 与 Memory。
 
@@ -47,9 +47,9 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 3. 重启宿主，调用 `generals_observe` 核对连接。账号尚无用户名时，用 `generals_set_username` 注册一次唯一的 `[Bot]` 开头名称。服务端 `error_set_username` 回复为空字符串才确认成功，对应事件为 `generals.account`。
 
-4. 手动对局调用 `generals_join_private({"room":"your-room"})`。`join-requested` 只表示已请求，`phase=lobby` 才确认入房。真人打开 `https://bot.generals.io/games/your-room`，调用 `generals_set_force_start({"enabled":true})` 投开始票。开局后读取地图，用 `generals_attack`、`generals_move_path` 或 `generals_queue_moves` 提交相邻移动。
+4. 默认采用 S2 指挥 S1，调用 `generals_start_agent({"room":"your-room","forceStart":true})`。S1 会请求入房，确认后投开始票；无需模型持续回复即可继续游戏。S2 用 `generals_strategy_brief` 读取摘要，再用 `generals_set_intent` 指定目标；完整替换、版本号和约束规则见[工具契约](docs/contracts.md#control-and-strategic-intents)。
 
-5. 自主对局调用 `generals_start_agent({"room":"your-room","forceStart":true})`。S1 会请求入房，确认后投开始票；无需模型持续回复即可继续游戏。S2 可用 `generals_strategy_brief` 读取摘要，再用 `generals_set_intent` 指定目标；完整替换、版本号和约束规则见[工具契约](docs/contracts.md#control-and-strategic-intents)。
+5. 操作者要求手动对局时调用 `generals_join_private({"room":"your-room"})`。`join-requested` 只表示已请求，`phase=lobby` 才确认入房。真人打开 `https://bot.generals.io/games/your-room`，调用 `generals_set_force_start({"enabled":true})` 投开始票。开局后读取地图，用 `generals_attack`、`generals_move_path` 或 `generals_queue_moves` 提交相邻移动。
 
 6. 在 Generals World 页面打开 **对局画面**。结束后先 `generals_leave`，再加入下一局；S1 需要重新委托。
 
@@ -57,8 +57,9 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 ## 观战与配置
 
-S1 默认后端为 `legacy`。将 `worlds.generals.agent.backend` 设置为 `city-half-1`，
-重启 World 后即可使用随包提供的 Harris 策略和 S2 执行层，工具调用方式不变。
+S1 默认后端为 `city-half-1`，使用随包提供的 Harris 策略和 S2 执行层。
+显式配置 `worlds.generals.agent.backend="legacy"` 可保留原后端。旧配置未指定后端时，
+升级后也会使用 city-half-1，需要 Python 3.10+。
 Python 配置、状态字段与迁移方法见 [city-half-1 接入说明](docs/city-half.md)。
 
 画面只监听 `127.0.0.1`，显示当前视野、配色、兵力、本地白框、已发送箭头和 S1 规划。白框跟随最近提交的目的格，Bot API 不提供真人客户端的选中状态。箭头收到处理序号后消失，不代表移动或战斗成功。
@@ -69,7 +70,7 @@ Python 配置、状态字段与迁移方法见 [city-half-1 接入说明](docs/c
 
 ## 能力边界
 
-- 默认 `manual`，自主游戏需显式调用 `generals_start_agent`。S1 支持已确认的常规与 City-State 的 1v1 / FFA；可选的 city-half-1 后端还接受不带 modifier 的 Lookout/Observatory、Swamp 与 Desert，以及单独选择的 Leapfrog 或 Defection。modifier 组合、其他不支持的规则、队友转移或隧道会停止自主控制。
+- 默认玩法为 S2 指挥 S1，每局需显式调用 `generals_start_agent`；委托前状态为 `manual`。S1 支持已确认的常规与 City-State 的 1v1 / FFA；默认的 city-half-1 后端还接受不带 modifier 的 Lookout/Observatory、Swamp 与 Desert，以及单独选择的 Leapfrog 或 Defection。modifier 组合、其他不支持的规则、队友转移或隧道会停止自主控制。
 - 未接入可选暂停联动时，宿主全局暂停不会停止 S1。用 `generals_stop_agent` 撤销委托并请求清队列，或停用 World。远端对局继续，已处理的移动不能撤回。
 - 断线不自动重连。重启 World 不恢复房间、开始票、委托或战略意图。
 - 当前事实、最后可见事实和策略估计分开记录；不会根据历史数据刷新迷雾兵力。

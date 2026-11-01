@@ -10,11 +10,11 @@ Autonomous control works on unmodified Cortico 0.2.3. [Host operator-pause integ
 
 The World definition creates `GeneralsWorldProxy`. The proxy forwards tools, console state, events and any host pause notifications to an engine child process that owns the game connection, map, S1 and move executor. S1 remains active while the main model is thinking, handing off context or unavailable. Without pause notifications it also continues during global pause. With notifications, operator pause stops new movement and autonomous start votes, invalidates the current S1 decision and strategic intent, and requests clearing pending moves; resume retains delegation with a new control epoch. A clear request cannot recall actions already processed. Disconnect or engine exit revokes autonomous control; restarting creates a fresh connection without restoring the room, delegation or intent.
 
-Both manual movement and S1 use `agent/executor.ts` for the ordered transport, increasing attack indices, local cursor and pending-arrow ledger. `agent/contracts.ts` separates authoritative observations, decisions, actions, feedback and versioned strategic intents. The S1 policy has no model calls; S2 is an optional role performed by the host model through World tools.
+Both manual movement and S1 use `agent/executor.ts` for the ordered transport, increasing attack indices, local cursor and pending-arrow ledger. `agent/contracts.ts` separates authoritative observations, decisions, actions, feedback and versioned strategic intents. The S1 policy has no model calls; S2 is the default role for the host model through World tools; S1 keeps playing between model replies.
 
 ## Decision and search budgets
 
-`agent.backend` selects `legacy` (default) or `city-half-1`. The search, defense and transport
+`agent.backend` selects `city-half-1` (default) or `legacy`. The search, defense and transport
 sections below describe legacy. [city-half-1](city-half.md) runs the packaged Harris policy
 and S2 executor in an asynchronous Python subprocess, with its own fixed search limits.
 Only one Python request is in flight; updates coalesce to the latest turn. Replies must

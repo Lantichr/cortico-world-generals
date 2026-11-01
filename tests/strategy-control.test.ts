@@ -73,7 +73,7 @@ describe('Generals strategy control over the local protocol', () => {
       });
       socket.send('0' + JSON.stringify({ sid: 'fixture', pingInterval: 50, pingTimeout: 1000 }));
     });
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, snapshotIntervalMs: 0,
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' }, snapshotIntervalMs: 0,
       serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket` }, 'private-fixture-id', 'UTC');
     await world.start({ store, log: nullLogger(),
       modelFacts: { model: () => { throw new Error('No model in strategy fixture'); }, accepts: () => false, contextWindow: () => undefined },

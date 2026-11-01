@@ -50,7 +50,7 @@ async function fixture(options: { handshake?: boolean; initialPaused?: boolean; 
     });
     if (options.handshake !== false) peer.send('0' + JSON.stringify({ sid: 'fixture', pingInterval: 100, pingTimeout: 2000 }));
   });
-  const cfg = { ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent }, serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket`, connectTimeoutMs: 1000, snapshotIntervalMs: 0 };
+  const cfg = { ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy' as const }, serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket`, connectTimeoutMs: 1000, snapshotIntervalMs: 0 };
   const proxy = new GeneralsWorldProxy(cfg, options.userId ?? 'fixture-private-account', 'UTC');
   if (options.pauseHook !== false) proxy.onOperatorPausedChanged(options.initialPaused ?? false);
   cleanup.push(async () => {

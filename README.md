@@ -4,7 +4,7 @@ Owner: [`src/definition.ts`](src/definition.ts), [`src/config.ts`](src/config.ts
 
 [中文](README_zh.md)
 
-A [Cortico](https://github.com/Pal-AI-Lab/Cortico) World for the generals.io Bot Server. It provides game observations, manual movement tools, a local board viewer, and an optional S1 agent with rule-based tactics and bounded search. A model can act as S2 by giving S1 structured strategic goals.
+A [Cortico](https://github.com/Pal-AI-Lab/Cortico) World for the generals.io Bot Server. It provides game observations, manual movement tools, a local board viewer, and the city-half-1 S1 backend. The default workflow gives the model the S2 role: select structured strategic goals while S1 executes moves.
 
 This release candidate targets **World API 6**, tested with Cortico SDK 0.2.3. Manual tools, the viewer and autonomous S1 work with the unmodified host. [Operator-pause integration](docs/host-compatibility.md) is optional. The package uses the Bot Server, with human players joining at `bot.generals.io`.
 
@@ -15,7 +15,7 @@ For a compatible local server, set `worlds.generals.serverUrl` to its Engine.IO 
 - A Cortico host supporting World API 6, with Node.js 22.15 or later.
 - A private Bot Server account identifier and network access to `botws.generals.io`.
 - For S1: a standard or City-State 1v1 or free-for-all room.
-- For the optional city-half-1 backend: Python 3.10+; no pip dependencies.
+- For the default city-half-1 backend: Python 3.10+; no pip dependencies.
 
 The World id is `generals`. The host must not contain an in-tree registration with the same id; setting that World's `enabled=false` does not remove the registration. Hosts using World API 5 must upgrade to an API 6 host before installing this package. See [host compatibility](docs/host-compatibility.md) for migration; retain `worlds.generals`, the deployment `.env` and Memory.
 
@@ -47,9 +47,9 @@ Before publication, clone this repository, run `pnpm install`, and select its di
 
 3. Restart the host and read `generals_observe` to verify the connection. If the account needs a username, call `generals_set_username` once with a unique name beginning with `[Bot]`. Registration is confirmed by an empty `error_set_username` server reply, delivered as `generals.account`.
 
-4. For manual play, call `generals_join_private({"room":"your-room"})`. A `join-requested` phase only confirms the request; wait for `phase=lobby`. A human can join `https://bot.generals.io/games/your-room`. Use `generals_set_force_start({"enabled":true})` to vote to start, then read the map and submit adjacent moves.
+4. For the default S2/S1 workflow, call `generals_start_agent({"room":"your-room","forceStart":true})`. S1 joins the room and votes after admission. It can play without further model replies. As S2, use `generals_strategy_brief` and `generals_set_intent` to select goals; read [the control contract](docs/contracts.md#control-and-strategic-intents) before replacing an intent.
 
-5. For autonomous play, call `generals_start_agent({"room":"your-room","forceStart":true})`. S1 joins the room and votes after admission. It can play without further model replies. S2 can optionally use `generals_strategy_brief` and `generals_set_intent` to select goals; read [the control contract](docs/contracts.md#control-and-strategic-intents) before replacing an intent.
+5. For explicit manual play, call `generals_join_private({"room":"your-room"})`. A `join-requested` phase only confirms the request; wait for `phase=lobby`. A human can join `https://bot.generals.io/games/your-room`. Use `generals_set_force_start({"enabled":true})` to vote to start, then read the map and submit adjacent moves.
 
 6. Open **对局画面** on the Generals World page to watch. After a result, call `generals_leave` before joining another game. S1 delegation lasts one game.
 
@@ -57,8 +57,9 @@ Tool examples show names and argument objects, not a separate command-line inter
 
 ## Viewer and configuration
 
-The default S1 backend is `legacy`. To select the packaged Harris-based city-half-1 policy,
-set `worlds.generals.agent.backend` to `city-half-1` and restart the World.
+The default S1 backend is `city-half-1`, using the packaged Harris policy and S2 task executor.
+An explicit `worlds.generals.agent.backend="legacy"` retains the previous backend.
+Upgrading a config without a backend now selects city-half-1 and requires Python 3.10+.
 See [backend setup and migration](docs/city-half.md) for Python configuration, S2 execution
 reports and limits. The same delegation and intent tools work with either backend.
 
@@ -68,7 +69,7 @@ The read-only viewer listens on `127.0.0.1`. It shows the current fog view, play
 
 ## Boundaries
 
-- S1 supports confirmed standard and City-State 1v1 and free-for-all rules. The optional city-half-1 backend also accepts Lookout/Observatory, Swamp and Desert without a modifier, plus Leapfrog-only or Defection-only games; modifier combinations and other unsupported rules, allied transfers and tunnels stop autonomous control.
+- S1 supports confirmed standard and City-State 1v1 and free-for-all rules. The default city-half-1 backend also accepts Lookout/Observatory, Swamp and Desert without a modifier, plus Leapfrog-only or Defection-only games; modifier combinations and other unsupported rules, allied transfers and tunnels stop autonomous control.
 - Without optional pause integration, the host's global pause leaves S1 running. Use `generals_stop_agent` to revoke delegation and request queue clearing, or deactivate the World. The remote game continues; processed moves cannot be recalled.
 - There is no automatic reconnection. Restarting the World creates a fresh connection without restoring the room, start vote, delegation or intent.
 - Current observations, last-seen facts and policy estimates have separate meanings. Hidden armies are not refreshed from history.
