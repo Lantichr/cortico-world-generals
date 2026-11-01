@@ -1,0 +1,18 @@
+Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts`.
+
+# Changelog
+
+## 0.1.0-rc.4
+
+- Confirm Lookout, Observatory, Leapfrog and Defection actions against current observations.
+- Account for Desert growth without changing ordinary-map decisions.
+- Build room links from the configured server URL, including local servers.
+- S1 runs on Cortico 0.2.3 without a host patch. Global pause reaches S1 only when the optional pause hook is installed.
+
+city-half-1 增加特殊地形与规则的动作确认、沙漠产兵核算；房间链接使用配置中的服务器地址。
+普通地图决策保持回归对照。宿主暂停补丁仍为可选能力，未安装时全局暂停不会停止 S1。
+
+## 0.1.0-rc.3
+
+- Ship the optional city-half-1 S1 backend, its Python runtime sources and Harris MIT notice.
+- Validate both backends and S2 intents from the packed extension.

@@ -102,7 +102,7 @@ pnpm check:host-patch
 
 Tests use local WebSocket/HTTP servers, an engine child process and a deterministic arena. They require no account, real bot or external network. The arena uses scripted opponents; its results do not measure strength against human players.
 
-The npm package ships TypeScript source and local viewer assets. Version `0.1.0-rc.3` is intended for the `next` dist-tag. Publishing is performed separately from local checks.
+The npm package ships TypeScript source and local viewer assets. Version `0.1.0-rc.4` is intended for the `next` dist-tag. Publishing is performed separately from local checks.
 
 ## License
 
