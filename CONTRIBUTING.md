@@ -19,6 +19,10 @@ protocol servers and real engine processes; they must not connect to generals.io
 Package checks require the `tar` command, provided by Linux, macOS and current Windows systems.
 Stage explicit paths. Use Conventional Commits; do not push or publish as part of a local fix.
 
+For `tools/local-server/`, also install its own locked dependencies, explicitly prepare the engine
+cache and run `pnpm test:server` from the repository root. Its setup script may download pinned
+sources; tests themselves stay offline. Keep engine caches, replay identities and run data out of Git.
+
 Changes to configuration keys or stored content ship with a migration that defaults to dry-run,
 backs up the original and replaces files atomically. Preserve existing account identifiers and
 deployment overrides. Never include account credentials or deployment data in reports or patches.

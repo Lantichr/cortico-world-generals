@@ -1,0 +1,9 @@
+node_modules/
+.cache/
+data/
+runs/
+acceptance/
+*.log
+*.pid
+.auth-key
+.lock

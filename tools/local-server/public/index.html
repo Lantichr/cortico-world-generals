@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Generals 本机对局</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <svg class="terrain-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="terrain-mountain" viewBox="0 0 32 32"><path d="M2 26 12 6l5 10 4-7 9 17Z"/></symbol>
+    <symbol id="terrain-city" viewBox="0 0 32 32"><path d="M5 27V13H3V5h5v4h5V5h6v4h5V5h5v8h-2v14H5Z"/></symbol>
+    <symbol id="terrain-crown" viewBox="0 0 32 32"><path d="m3 8 8 6 5-9 5 9 8-6-4 17H7Z"/><path d="M7 27h18v3H7Z"/></symbol>
+    <symbol id="terrain-obstacle" viewBox="0 0 32 32"><path d="M5 12 12 5l8 2 7 8-2 12H7L3 20Z"/></symbol>
+    <symbol id="terrain-lookout" viewBox="0 0 32 32"><path d="M5 5h22v7h-4v15H9V12H5ZM13 15v7h6v-7Z"/></symbol>
+    <symbol id="terrain-observatory" viewBox="0 0 32 32"><path d="m4 13 20-9 4 8-20 9ZM14 20h4l7 10h-5l-4-7-4 7H7Z"/></symbol>
+  </defs></svg>
+  <header class="topbar">
+    <div>
+      <h1>Generals 本机对局</h1>
+      <p class="room-line">房间 <strong id="room-code"></strong></p>
+    </div>
+    <div class="top-actions"><button id="history-button" type="button">历史回放</button><a id="open-viewer" target="_blank" rel="noopener">展示画面 ↗</a><div id="connection-label" class="connection">未连接</div></div>
+  </header>
+
+  <main>
+    <section id="join-panel" class="panel">
+      <h2>加入房间</h2>
+      <p class="muted">本机身份保存在此浏览器；刷新或断开后需要重新加入。</p>
+      <label class="field">显示名
+        <input id="name-input" maxlength="24" autocomplete="off" placeholder="输入名字">
+      </label>
+      <div class="actions">
+        <button id="join-button" class="primary">加入</button>
+        <span id="join-status" class="status"></span>
+      </div>
+      <p id="join-message" class="message"></p>
+    </section>
+
+    <section id="lobby-panel" class="panel hidden">
+      <div class="panel-head">
+        <h2>大厅</h2>
+        <span id="lobby-summary" class="muted"></span>
+      </div>
+      <div id="lobby-players" class="player-list"></div>
+      <div class="settings">
+        <div class="scenario-settings">
+          <label class="field">测试场景 <select id="scenario-select"><option value="">选择预设</option></select></label>
+          <button id="load-scenario" type="button">使用预设</button>
+          <button id="import-scenario" type="button">导入 JSON</button><input id="scenario-file" type="file" accept=".json,application/json" hidden>
+          <button id="export-scenario" type="button">导出初始场景</button>
+          <button id="clear-scenario" type="button">恢复随机地图</button>
+          <span id="scenario-label" class="muted">随机地图</span>
+        </div>
+        <label class="field">人数
+          <select id="players-select">
+            <option value="2">2 人</option>
+            <option value="4">4 人</option>
+          </select>
+        </label>
+        <label class="field">特殊规则 <select id="mode-select"><option value="standard">标准</option><option value="city-state">City-State</option><option value="leapfrog">Leapfrog</option><option value="defection">Defection</option></select></label>
+        <div class="field" id="terrain-settings">特殊地形（仅标准规则）
+          <label><input type="checkbox" id="terrain-lookouts">瞭望塔</label>
+          <label><input type="checkbox" id="terrain-observatories">天文台</label>
+          <label><input type="checkbox" id="terrain-swamps">沼泽</label>
+          <label><input type="checkbox" id="terrain-deserts">沙漠</label>
+        </div>
+        <label class="field">地图种子
+          <span class="inline">
+            <input id="seed-input" type="number" min="1" max="2147483647" step="1">
+            <button id="random-seed" type="button" class="small">随机</button>
+          </span>
+        </label>
+        <label class="field">每回合毫秒
+          <input id="tick-input" type="number" min="100" max="5000" step="50">
+        </label>
+        <label class="field">地图宽（列）
+          <input id="width-input" type="number" min="8" max="64" step="1" value="15">
+        </label>
+        <label class="field">地图高（行）
+          <input id="height-input" type="number" min="8" max="64" step="1" value="15">
+        </label>
+        <label class="size-auto"><input id="map-size-auto" type="checkbox" checked> 按人数使用默认尺寸</label>
+        <button id="save-settings" type="button">保存设置</button>
+        <span id="settings-hint" class="muted"></span>
+      </div>
+      <div class="actions">
+        <button id="ready-button" class="primary">准备</button>
+        <label class="field inline-field">名字
+          <input id="lobby-name-input" maxlength="24" autocomplete="off">
+          <button id="rename-button" type="button" class="small">改名</button>
+        </label>
+        <button id="leave-lobby" type="button" class="danger">离开</button>
+      </div>
+      <p id="lobby-message" class="message"></p>
+    </section>
+
+    <section id="game-panel" class="panel hidden">
+      <div class="game-head">
+        <div>
+          <span id="turn-label" class="badge"></span>
+          <span id="phase-label" class="badge"></span>
+          <span id="player-label" class="badge"></span>
+          <span id="rules-label" class="badge"></span>
+        </div>
+        <div id="connection-label-game" class="muted"></div>
+      </div>
+      <div class="display-controls">
+        <span id="clock-status" class="badge"></span>
+        <button id="zoom-out" type="button" aria-label="缩小">−</button><button id="fit-board" type="button">适应</button><button id="zoom-in" type="button" aria-label="放大">+</button>
+        <span id="queue-count" class="muted">待处理 0 步</span>
+        <label id="viewpoint-control" class="hidden">视角 <select id="viewpoint"></select></label>
+      </div>
+      <div id="clock-controls" class="controls">
+        <button id="pause-game" type="button">暂停</button><button id="step-game" type="button">单步</button>
+        <label>每回合毫秒 <input id="live-tick-input" type="number" min="100" max="5000" value="500"></label>
+        <button id="set-live-speed" type="button">调速</button>
+        <span class="muted">仅暂停游戏结算；玩家与 bot 仍可提交动作。</span>
+      </div>
+      <div class="play-area">
+      <div id="board-viewport" class="board-viewport"><div id="board-wrap" class="board-wrap">
+        <div id="board" class="board" aria-label="地图"></div>
+        <svg id="arrows" class="arrows" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrowhead" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+              <path d="M0,0 L6,3 L0,6 Z" fill="#ffffff"></path>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+      </div>
+      <aside class="score-panel"><div id="scores" class="scores" aria-label="兵力、土地和城市"></div><p class="muted score-note">城不含王城；其他玩家只统计当前可见的城市。</p></aside>
+      </div>
+      <div class="controls">
+        <button id="half-button" type="button" title="仅下一步出一半兵，提交后恢复全兵">半兵：关</button>
+        <button id="path-button" type="button">路线：关</button>
+        <button id="submit-path" type="button">提交路线</button>
+        <button id="clear-path" type="button">清空路线</button>
+        <button id="clear-queue" type="button">清空队列</button>
+        <button id="leave-game" type="button" class="danger">离开</button>
+      </div>
+      <p id="keyboard-hint" class="muted">方向键 / WASD 连续排队 · 再点已选兵源或 H：下一步半兵 · 右键相邻格：直接半兵移动 · Q 清队列 · Esc 取消选择。50% 为半兵动作；？为尚未辨明的城市、山地或视野建筑。绿横纹为沼泽，黄点为沙漠。</p>
+      <p id="viewer-hint" class="muted hidden">展示模式不占玩家席位；白框为最近提交目的格，箭头为服务端待处理队列。</p>
+      <p id="game-message" class="message"></p>
+    </section>
+
+    <section id="result-panel" class="panel hidden">
+      <h2 id="result-title"></h2>
+      <p id="result-detail" class="muted"></p>
+      <div class="actions">
+        <button id="replay-button" type="button">回放</button>
+        <button id="reset-button" type="button" class="primary">重开</button>
+        <button id="leave-result" type="button" class="danger">离开</button>
+      </div>
+      <p id="result-message" class="message"></p>
+    </section>
+
+    <section id="archive-panel" class="panel hidden">
+      <h2>历史回放</h2><div id="archive-list" class="actions"></div>
+      <p id="archive-message" class="message"></p><button id="archive-close" type="button">返回</button>
+    </section>
+
+    <section id="replay-panel" class="panel hidden">
+      <div class="panel-head">
+        <h2>回放</h2>
+        <span id="replay-status" class="muted"></span>
+      </div>
+      <div id="replay-board-wrap" class="board-wrap replay-board-wrap">
+        <div id="replay-board" class="board" aria-label="回放地图"></div>
+      </div>
+      <div class="controls">
+        <button id="replay-prev" type="button">上一回合</button>
+        <span id="replay-turn" class="badge"></span>
+        <button id="replay-next" type="button">下一回合</button>
+        <label>帧 <input id="replay-frame-input" type="number" min="1" value="1"></label>
+        <button id="replay-seek" type="button">跳转</button>
+        <button id="replay-analysis" type="button">下载动作记录</button>
+        <button id="replay-close" type="button">关闭</button>
+      </div>
+      <p id="replay-message" class="message"></p>
+    </section>
+  </main>
+
+  <script type="module" src="/public/app.js"></script>
+</body>
+</html>

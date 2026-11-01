@@ -1,0 +1,258 @@
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `public/app.js`.
+
+# 本机 Generals 兼容服务器 v1
+
+只绑定 `127.0.0.1` 的 HTTP + Engine.IO 4 / Socket.IO 默认命名空间服务。规则结算由
+`referee/` 加载固定哈希的回放引擎；标准模式使用官方 31.4.3，
+特殊规则加载 `rules-engine.mjs` 固定哈希的官方 31.4.5 引擎与视野代码。支持 1v1 与四人 FFA、
+动作队列、attackIndex、每人独立雾视野、回放和重开。
+
+## 启动
+
+需要 Node 24.15+。本工具有独立的 `package.json` 与锁文件，可从 Git 仓库直接运行；不会随 World 自动启动，也不进入扩展的 npm 包。
+
+在本目录执行：
+
+```bash
+pnpm install --frozen-lockfile
+node scripts/prepare-engines.mjs --download
+```
+
+准备命令从固定 URL 获取两份官方客户端并验证 SHA256。若旧 URL 已失效，可将已有的
+`official-client-31.4.3.js` 与 `official-client-31.4.5.js` 放入同一目录，再执行：
+
+```bash
+node scripts/prepare-engines.mjs --from /path/to/snapshots
+```
+
+默认缓存为 `.cache/engines/`。自定义路径用 `--target` 写入，并在运行时设置
+`CORTICO_GENERALS_ENGINE_DIR`。服务运行和测试均不访问官网；缺失或哈希不符时拒绝启动。
+官方快照的来源与分发边界见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+```bash
+node cli.mjs
+# http://127.0.0.1:3090/
+# http://127.0.0.1:3090/games/local-1
+```
+
+可选参数：
+
+```bash
+node cli.mjs --port 3090 --tick-ms 500 --replay-dir ./data/replays
+```
+
+`--port 0` 自动分配端口，启动日志会打印实际地址。`Ctrl+C` 停止；程序化调用使用
+`await server.stop()`，会清理该服务创建的房间定时器、WebSocket 和 HTTP 端口。
+
+## 程序化 API
+
+```js
+import { createLocalServer, startLocalServer, stopLocalServer } from './server.mjs';
+
+const server = createLocalServer({
+  port: 0,              // 默认 3090
+  tickMs: 500,          // 房间默认；100-5000 可在大厅配置
+  autoTick: false,      // 测试用；生产默认 true
+  replayDir: './data/replays', // 程序化调用省略时仅保留内存回放；CLI 默认启用磁盘记录
+  mapFactory: ({ seed, players, width, height }) => spec, // 测试注入
+});
+await server.start();
+server.tick();          // 结算所有未暂停的进行中房间，返回处理的房间数
+server.events;          // EventEmitter: command / gameStart / tick / gameEnd / gameAborted / ...
+server.state;           // 只读检查用：rooms / replays / sockets
+server.address();       // { host, port, url } 或 null
+server.urlFor('room');  // http://127.0.0.1:<port>/games/room
+await server.stop();
+```
+
+`startLocalServer(options)` 返回已启动的同一对象；`stopLocalServer(server)` 是 `server.stop()` 的简写。
+
+## 房间与网页
+
+- `/games/<room>`：加入、显示名、准备/撤销、2/4 人、种子、tickMs、名单、己方雾棋盘、白框、
+  方向键/WASD、半兵、点击相邻移动、路线提交、待处理箭头、清队列、离开、结束与重开。
+- 棋盘使用固定正方格，支持缩放和适应窗口。快速输入接在待处理路线末端，最多排队 64 步；
+  已知山地拒绝后白框不前移。未占领后续路线所需的兵源时，会请求清空剩余队列并提示。
+- 排名显示兵力、土地、城市；城市不含王城，己方为拥有数，其他玩家为当前可见数。中立城显示守军。
+- 再次点击已选兵源、H 或半兵按钮切换下一步半兵；右键相邻格直接半兵移动。
+  半兵按执行时兵数取一半向下取整，成功发送后恢复全兵；提交连续路线时只对首步分兵。
+  队列中的半兵箭头标注 50%。未进入视野的城市与山地统一显示问号，进入视野后显示具体地形。
+- `/viewer/<room>?player=0`：本机展示画面，可切换玩家雾视角，不占席位、不发送动作。
+  玩家页右上角“展示画面”打开当前视角。白框为服务端最近接受的目的格，箭头为未消费队列；
+  展示画面每 100ms 请求一次快照，断线后继续重试。此入口供本机操作者观看，允许选择任一玩家视角。
+- 配置只在大厅由房主设置；`POST /api/rooms/<room>/options`。
+- 地图宽、高各为 8–64 格；关闭“按人数使用默认尺寸”后可分别设置，支持矩形。
+  默认尺寸为 2 人 15×15、4 人 17×17。自定义尺寸在切换人数或重开时保留。
+  API 使用整数 `width`、`height`；两者都为 `null` 时恢复按人数设置。非法请求不会部分更新配置。
+  正方形继续使用冻结基准生成器；矩形 1v1 为中心对称、FFA 为左右与上下对称，所有可通行格保持连通。
+  相同种子、尺寸与人数得到相同地图；尺寸配置不启用 custom-map 协议模式。
+- 结束后房主可 `POST /api/rooms/<room>/reset` 回到大厅；不会自动连续开局。
+- 加入后浏览器只在本地保存随机身份和名字。刷新/断线后必须重新加入；服务器不会恢复旧任务。
+
+## 固定场景
+
+房主在大厅选择预设或导入 JSON。可固定山地、城市、王城、初始归属与兵力；初始兵力仅支持玩家所有的格子，
+中立城守军写在城市对象中。切换场景清空准备票。场景锁定布局、人数与尺寸，调速仍可使用。
+“恢复随机地图”恢复按人数生成，结束后的重开保留所选场景。
+
+场景以 `version: 1`、`id`、`title`、`map` 组成。地图沿用 `normalizeMapSpec` 的字段；可选
+`initialTiles` 为 `{ index, owner, armies }[]`，`owner` 为 0 起始的玩家编号。禁止把山地设为玩家土地、
+改动王城归属或重复指定初始格。导入上限 512 KiB。初始兵力在创建裁判后设置，后续全部规则由同一官方引擎结算。
+
+`index = 行号 * width + 列号`，行列从 0 开始。固定场景宽高各为 2–64，必须包含 2 或 4 个王城；
+玩家初始兵力为 0–1,000,000，中立城市守军为 0–10,000。初始格只支持玩家归属，普通中立格不能指定散兵。
+场景从新对局开始，不恢复历史回合、历史视野、动作队列或 S1/S2 内部状态，也不指定对手后续行为。
+
+`GET /api/scenarios` 返回预设摘要。`POST /api/rooms/<room>/scenario` 接收 `{ privateId, preset }`，
+或 `{ privateId, scenario }`；`scenario: null` 恢复随机地图。房主可在大厅或结束后通过
+`POST /api/rooms/<room>/scenario/export` 导出初始场景；进行中禁止导出完整布局。
+普通玩家包仅携带 `options.localScenario` 的名称与哈希，以及各自应有的雾地图。
+固定场景在 `map.mode` 与地形数组中指定支持的机制，额外元数据标记测试布局；协议 `options.map` 保持空值。
+
+预设包括关口集兵、王城与相邻城市往返、夺城与持续补兵、三种修饰规则及四种特殊地形。
+它们用于固定局面回归；未经过平衡性验收的场景不能用于实力排名。
+
+## 特殊规则
+
+大厅 `mode` 接收 `standard`、`city-state`、`leapfrog`、`defection`，修饰规则各自单独启用。
+`terrain` 接收 `lookouts`、`observatories`、`swamps`、`deserts` 的无重复子集，仅用于 `standard`。
+固定场景把地形索引数组直接写到 `map` 同名字段。模式与特殊地形组合、其他修饰符、隧道、要塞及团队规则均拒绝。
+
+- City-State：随机地图为每位玩家在王城旁生成一座守军 `-1` 的免费城。固定场景须显式放置免费城；不自动改变导入布局。
+- Leapfrog：夺将后王城移到被夺王城，旧王城变城市；后续观测与城市列表同步更新。
+- Defection：采用官方 replay version 19 的结算，攻击消灭的敌兵及同时交战的对应补兵进入存活玩家的王城；中立城损耗不产生补兵。
+- 瞭望塔 `-5`：不可通行，按官方相邻军队争夺计算提供 5×5 视野；使用官方实际阈值公式。
+- 天文台 `-6`：不可通行，从相邻己方土地穿过建筑延伸七格直线视野。
+- 沼泽：每两个服务器 tick 扣一兵，降至零转中立；回合增长与扣兵顺序由官方引擎决定。
+- 沙漠：抵消每 50 tick 的土地增长；不取消城和王城自身增长。
+
+`game_start.options.modifiers` 分别为 `[]`、`[1]`、`[0]`、`[9]`，特殊地形数组位于 `game_start` 顶层。
+后续雾帧由官方可见性及序列化代码生成，未辨明的城市、山地和视野建筑统一显示问号。
+地形数组沿协议提供给后端；显示层只在当前可见格绘制沼泽与沙漠。
+展示画面、内存回放与磁盘重建使用同一观测。存档同时记录标准和特殊规则引擎的源哈希。
+
+随机特殊地形按原地图的对称轨道布置；瞭望塔与天文台替换山地，保持原有连通性。
+若种子或尺寸没有足够的对称位置，保存设置返回错误，需更换种子或尺寸。官方地图生成分布不属于兼容范围。
+赛事的显式 schedule 可包含上述规则场景，RPC init 和每帧 observation 携带修饰符及地形元数据；默认自动赛程仍只选标准地图。
+
+## 游戏时钟
+
+房主在对局中暂停、继续、单步或修改回合间隔。展示画面同步显示时钟状态。
+对局中控制权属于首个在线存活玩家；原房主被淘汰或离开后自动移交。结束后的重开权属于首个在线玩家。
+暂停停止移动结算和产兵，仍接收入队与清队列请求；不暂停 S1/S2 的思考、网络连接或发令。离开仍立即断开玩家，投降在下次单步或恢复后结算；
+所有人离开则中止对局。调速从新的计时周期生效，重复继续不会增加计时器。
+
+`POST /api/rooms/<room>/control` 接收 `{ privateId, action }`。action 为 `pause`、`resume`、`step`、`speed`；
+`step` 仅可在暂停时使用，可选 `count` 为 1–100，结束后停止剩余步数；`speed` 的 `tickMs` 为 100–5000。
+赛事还可使用 `abort`，reason 限 `turn_cap`、`adapter_failure` 或 `operator`；中止不产生胜者。
+本机 `game_control` 事件携带 paused、tickMs、turn、owner、gameId；`game_update.localOutcome` 是该玩家本回合的实际处理结果。
+
+## 磁盘复盘
+
+CLI 默认将每局追加到 `data/replays/<id>.jsonl`。日志保存初始布局、种子、场景摘要、引擎与服务源码哈希、
+动作入队或拒绝、清队列、投降、时钟控制、逐回合动作及结算结果、状态哈希和结束原因。
+结束时同步刷盘；中途强制退出可能丢失尚未完成写入的末行，重启保留完整行并将该局标为 `server_restart`。
+正常停止将进行中对局标为 `server_shutdown`。两者均不恢复游戏或补造胜者。
+
+日志目录是操作者的完整分析数据，含全图，不经 HTTP 直接提供。原始身份不写入日志；参与者记录为 HMAC 指纹。
+目录内 `.auth-key` 用于重启后验证身份，必须与日志一起保留；同一目录只允许一个活跃服务器写入。
+日志不会自动删除；操作者负责备份和空间管理。写入失败会报告错误并中止尚在进行的对局。
+
+网页“历史回放”使用浏览器原有身份列出可读取的已结束对局，可跳帧和下载自己的动作记录。
+清空浏览器身份或换浏览器后不能自动认领旧回放。回放仍按各自雾视野重建，状态哈希不一致则拒绝返回错误帧。
+HTTP 分页参数 `fromFrame` 从 0 开始，`maxFrames` 为 1–5000（默认 4001）；返回 totalFrames 和 nextFrame。
+动作记录 `/analysis` 使用 offset（默认 0）、limit（默认 500，上限 2000），返回 nextOffset；只返回己方命令、己方结算和公开时钟控制。
+
+## 本地赛事
+
+`tournament.mjs` 把已有 JSONL RPC 适配器接入真实 Socket.IO 房间，复用冻结基准的 `makeSchedule`、`buildSummary` 和排名规则。
+默认启动独立临时端口的手动时钟服务器；也可配置 `serverUrl` 指向本机新版服务，让真人通过 `/viewer/<room>` 观看。
+赛事创建独立 eval 房间，不占用其他房间。每回合先让所有后端读取同一回合的各自观测，再提交动作并统一单步。
+软超时丢弃该次动作，硬超时、进程或协议故障使该局无效并停止后续赛程；达到回合上限的局没有胜者。
+
+```bash
+node tournament.mjs freeze tournament.example.json
+node tournament.mjs run ./runs/local-test
+```
+
+配置见 `tournament.example.json`，示例使用四个独立的示范 RPC 策略，生成 1v1 与 FFA；它们仅用于验证赛事流程。FFA 需要至少四个不同 id；
+同一后端可用不同 id 注册为独立席位，此时必须明确标为自对弈。rosterFile 沿用已有赛事的数组格式，每项含 id、command、modes，可另设 cwd、version、init。
+init 原样传给适配器；是否应用搜索预算由适配器决定。结果分别记录声明配置和适配器返回的 options，不能仅凭配置判定预算已生效。
+默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。
+scheduleFile 可指定固定场景赛程，条目使用原有 id、format、seed、players、map 格式。
+
+freeze 生成不可覆盖的 manifest，记录政策、赛程、种子、座位、命令、版本、预算、服务与裁判哈希、命令直接引用文件和 sourceDirs 的哈希。
+请将适配器间接依赖的后端源码目录加入 sourceDirs；未声明的间接依赖不在冻结范围内。配置路径相对配置文件，freeze 后的适配器 cwd 默认配置文件目录。程序化 playServerGame 的默认 cwd 为本工具目录。
+run 校验 manifest 和冻结文件，跳过已完成局；存在无效局时停止。若进程中断留下无结果的半份局日志，保留该记录并使用新 runDir，避免混写。
+输出每局 JSONL、result.json、stderr.log、磁盘复盘，以及复用现有算法生成的 summary.json、report.md。短局验收结果不作为强度排名。
+
+## 协议
+
+真实 WebSocket：
+
+```
+ws://127.0.0.1:<port>/socket.io/?EIO=4&transport=websocket
+```
+
+必需入站：`join_private(room, privateId)`、`set_username(privateId, name)`、
+`set_force_start(room, enabled)`、`attack(from, to, half, attackIndex)`、`clear_moves`、
+`leave_game`、`cancel`。
+
+必需出站：`queue_update`、`queue_left`、`error_set_username`、`gio_error`、`game_start`、
+`game_update`、`game_won`、`game_lost`。
+
+`queue_update.lobbyIndex` 是接收者自己的席位索引，`isForcing` 是接收者自己的准备状态，
+`numForce` 是所有已准备席位。`game_update` 使用完整替换 diff：地图为
+`[width,height,...armies,...terrain]` 的 `[0,length,...values]`，城市同理。每个玩家的
+`generals` 中不可见者为 `-1`，隐藏格 `armies=0`，隐藏地形 `-3`，隐藏山/城 `-4`。
+
+本机附加事件：`joined`（自己的席位）、`game_over`（正常结束，含胜者、回放 id 和房主）、
+`game_aborted`（中止）、`room_update`（结束后房主变化）、`room_reset`（重开后返回大厅）。连续 1000 回合无有效移动的中止只发
+`gio_error` 和 `game_aborted`，不会伪造 `game_won`/`game_lost`。`attack` 没有入队回执；
+只有结算后的 `game_update.attackIndex` 才表示已消费。
+
+## HTTP
+
+| 路由 | 说明 |
+|---|---|
+| `GET /` | 房间入口 |
+| `GET /games/<room>` | 真人网页 |
+| `GET /viewer/<room>?player=<index>` | 本机展示画面，默认第 0 位玩家视角 |
+| `GET /api/rooms/<room>/view?player=<index>` | 指定玩家的雾地图、公开排名和待处理队列；无身份、种子或全图 |
+| `GET /healthz` | 存活与房间数 |
+| `GET /api/rooms/<room>` | 公开大厅/状态；进行中不返回种子、地图或身份 |
+| `POST /api/rooms/<room>/options` | 房主在大厅修改人数、种子、tickMs、width、height |
+| `POST /api/rooms/<room>/control` | 房主控制游戏时钟或中止 |
+| `GET /api/scenarios` | 固定场景预设摘要 |
+| `POST /api/rooms/<room>/scenario` | 房主在大厅加载预设、导入场景或恢复随机地图 |
+| `POST /api/rooms/<room>/scenario/export` | 房主在大厅或结束后导出初始场景 |
+| `POST /api/rooms/<room>/reset` | 房主在结束后重开 |
+| `POST /api/replays/<id>` | 参赛者按自己的视野取回放帧 |
+| `POST /api/replays` | 按当前身份列出已结束回放 |
+| `POST /api/replays/<id>/analysis` | 己方命令与结算记录，分页 |
+
+没有公开全图、全将或全视野端点。回放帧只由该参赛者的 `Referee.observe(player)` 生成。
+内存缓存最多 8 局、每局最多 4000 帧；启用磁盘记录后，该内存上限不会截断磁盘回放。
+
+## 测试
+
+完整测试需先在扩展仓根目录执行 `pnpm install --frozen-lockfile`，供集成测试加载当前扩展源码与 Cortico SDK。
+再在本工具目录准备引擎缓存并运行（真实 `GeneralsClient`、World 和 Python S1，单进程）：
+
+```bash
+npm test
+# 等价：
+node --import tsx --no-warnings --test --test-isolation=none --test-timeout=60000 "tests/*.test.mjs"
+```
+
+测试需要 Python 3.10+；`ws`、`typescript`、`tsx`、`jsdom` 均由本工具声明。
+16 个规则集成用例运行真实 Python S1，无 Persona 或 LLM。准备命令单独执行，测试没有联网下载步骤。
+
+## 边界
+
+- 仅 WebSocket 传输；不实现 Engine.IO polling。
+- 仅支持上述规则组合和 2/4 人、无队伍；生成地图长宽各为 8–64 格。
+- 不连接正式站、不启动真实 bot、不调用 LLM。
+- 官方回放引擎需要单独准备的固定快照；第三方服务若移除旧版本，需从已有存档导入。
+- World 连接配置为 `serverUrl: "ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket"`，加入的 room 与网页 `/games/<room>` 一致。
+- 本工具的本机展示页允许操作者查看不同玩家的雾视角，仅适用于本机测试。

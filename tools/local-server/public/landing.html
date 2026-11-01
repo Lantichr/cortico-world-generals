@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Generals 本机对局</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Generals 本机对局</h1>
+      <p class="room-line">本机兼容服务器</p>
+    </div>
+  </header>
+  <main>
+    <section class="panel">
+      <h2>进入房间</h2>
+      <p class="muted">房间名使用字母、数字、下划线或连字符。</p>
+      <label class="field">房间名
+        <input id="room-input" maxlength="32" autocomplete="off" placeholder="例如 local-1">
+      </label>
+      <div class="actions">
+        <button id="enter-button" class="primary">进入</button>
+        <span id="landing-status" class="status"></span>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/public/landing.js"></script>
+</body>
+</html>

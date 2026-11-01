@@ -1,0 +1,50 @@
+[
+  {
+    "id": "route-1",
+    "command": [
+      "node",
+      "examples/route-agent.mjs"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "example-v1"
+  },
+  {
+    "id": "route-2",
+    "command": [
+      "node",
+      "examples/route-agent.mjs"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "example-v1"
+  },
+  {
+    "id": "route-3",
+    "command": [
+      "node",
+      "examples/route-agent.mjs"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "example-v1"
+  },
+  {
+    "id": "route-4",
+    "command": [
+      "node",
+      "examples/route-agent.mjs"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "example-v1"
+  }
+]

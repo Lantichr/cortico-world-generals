@@ -1,0 +1,15 @@
+{
+  "rosterFile": "./roster.example.json",
+  "adapterCwd": ".",
+  "runDir": "./runs/local-test",
+  "format": "all",
+  "sourceDirs": [
+    "./examples"
+  ],
+  "policy": {
+    "deadlineMs": 500,
+    "hardWatchdogMs": 10000,
+    "initWatchdogMs": 180000,
+    "maxTurns": 100
+  }
+}

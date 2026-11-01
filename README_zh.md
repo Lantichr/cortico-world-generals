@@ -105,6 +105,9 @@ pnpm check:host-patch
 
 npm 包直接包含 TypeScript 源码与本机画面资源。`0.1.0-rc.4` 使用 `next` 发布标签，本地检查不执行发布。
 
+Git 仓还提供独立的[本机游戏服务器](tools/local-server/README.md)，含玩家页面、展示画面、磁盘复盘、
+固定场景和 RPC 赛事。需单独安装依赖并准备固定引擎缓存；它不进入 World 的 npm 包。
+
 ## 许可
 
 [MIT](LICENSE)。这是独立的 generals.io 集成，游戏名称与远端服务归各自权利人所有。

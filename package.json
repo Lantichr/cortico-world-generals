@@ -38,6 +38,7 @@
     "describe.json",
     "README.md",
     "README_zh.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "publishConfig": {
@@ -49,7 +50,9 @@
     "typecheck": "tsc --noEmit",
     "check:package": "node --import tsx scripts/check-package.ts",
     "check:host-patch": "node --import tsx scripts/check-host-patch.ts",
-    "eval:llm": "node --import tsx scripts/eval-llm.ts"
+    "eval:llm": "node --import tsx scripts/eval-llm.ts",
+    "start:server": "pnpm --dir tools/local-server start",
+    "test:server": "pnpm --dir tools/local-server test"
   },
   "dependencies": {
     "ws": "^8.18.0"

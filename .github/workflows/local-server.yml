@@ -1,0 +1,28 @@
+name: Local server acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          check-latest: true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir tools/local-server install --frozen-lockfile
+      - name: Prepare external pinned engines
+        run: node tools/local-server/scripts/prepare-engines.mjs --download
+      - run: pnpm test:server

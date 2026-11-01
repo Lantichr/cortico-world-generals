@@ -104,6 +104,10 @@ Tests use local WebSocket/HTTP servers, an engine child process and a determinis
 
 The npm package ships TypeScript source and local viewer assets. Version `0.1.0-rc.4` is intended for the `next` dist-tag. Publishing is performed separately from local checks.
 
+The Git repository also contains an independent [loopback game server](tools/local-server/README.md)
+with a player UI, viewer, replay journals, fixed scenarios and RPC tournaments. Install and prepare
+its pinned engine cache separately. It is excluded from the World npm package.
+
 ## License
 
 [MIT](LICENSE). This is an independent integration with generals.io; game names and the remote service belong to their respective owners.
