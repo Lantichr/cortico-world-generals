@@ -4,12 +4,13 @@
   "runDir": "./runs/local-test",
   "format": "all",
   "sourceDirs": [
-    "./examples"
+    "./practice",
+    "../../src/agent"
   ],
   "policy": {
     "deadlineMs": 500,
     "hardWatchdogMs": 10000,
     "initWatchdogMs": 180000,
-    "maxTurns": 100
+    "maxTurns": 3000
   }
 }

@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `public/app.js`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `public/app.js`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -44,6 +44,61 @@ node cli.mjs --port 3090 --tick-ms 500 --replay-dir ./data/replays
 `--port 0` 自动分配端口，启动日志会打印实际地址。`Ctrl+C` 停止；程序化调用使用
 `await server.stop()`，会清理该服务创建的房间定时器、WebSocket 和 HTTP 端口。
 
+## 独立陪练
+
+完成上述依赖安装与引擎准备后，在本工具目录运行：
+
+```bash
+pnpm start:practice
+```
+
+默认创建 3090 服务器，在 `practice` 房间等待一名真人，然后加入一个 city-half-1。
+先打开命令打印的玩家网址并加入；陪练自动投准备票，真人点击准备后开局。
+真人先占首席，保留初始房主权。根目录也可执行 `pnpm --dir tools/local-server start:practice`。
+
+| `--bots` 中的名字 | 来源与行为 |
+|---|---|
+| `city-half-1` | 当前扩展内的 Harris 后端；需要 Python 3.10+，不启动 Cortico、Persona 或 LLM |
+| `s1-old` | 旧版 `6feaa73` 的最小 FFA 适配 `22c9f9b`，策略源码冻结 |
+| `s1-new` | `45d5572`，策略源码冻结，不含后续实验改动 |
+| `easy` | 每四 turn 最多移动一次，至少六兵才出发；只做相邻扩张或兵力足够的进攻，不集兵、不攻城、不主动回防 |
+
+旧、新表示版本来源；easy 的低频与简化动作用于降低陪练强度，不代表经过完整实力排名。
+冻结策略从本工具内的源码加载，启动时验证 SHA256，不依赖 Git、旧工作树或网络下载。
+city-half-1 使用同一 Git 仓中的 `src/agent/city-half/`；只安装本工具的依赖即可运行陪练。
+
+```bash
+# 换成较弱陪练
+pnpm start:practice --bots easy
+
+# 一个真人与三个不同陪练，自动建立四人大厅
+pnpm start:practice --bots city-half-1,s1-old,s1-new --room ffa-practice
+
+# 四种策略直接机机对局；展示网址由命令打印
+pnpm start:practice --bots city-half-1,s1-old,s1-new,easy --human-seats 0
+
+# 加入已启动的本机服务器；真人先加入，并将大厅人数设为总人数
+pnpm start:practice --server http://127.0.0.1:3090/ --bots s1-new --room 1asu
+
+# 本机 Python 不叫 python 时指定路径
+pnpm start:practice --python /path/to/python
+```
+
+`--human-seats` 默认 1，真人席位与陪练数量之和必须为 2 或 4；可重复同一策略名。
+`--port` 默认 3090，`--tick-ms` 默认 500，`--log-dir` 默认独立的 `data/practice/<id>/`。
+3090 已有服务时使用 `--server`，或指定其他端口；命令不会接管或停止已有服务。
+连接已有服务器不需要本机引擎缓存。
+`node practice.mjs --list` 列出策略来源，不需要引擎缓存或 Python。
+
+每个陪练使用随机本机身份和独立策略子进程，仅读取自己的雾视野。房间重开后重新初始化策略并投准备票；
+结束后不自行重开。暂停时停止新决策发送；同一时刻最多保留一个待确认移动，旧 turn 的迟到结果丢弃。
+进程出错会报告并停止本次陪练会话；断线后不自动重连。Ctrl+C 停止陪练，以及该命令自己创建的服务器。
+只连接回环 HTTP 服务，不使用正式站账号。
+
+旧、新 S1 只支持标准与 City-State；不兼容的规则会报错停止，不能通过切换界面选项绕过。
+city-half-1 的特殊规则边界与扩展一致。这里只运行各策略的自主部分，没有 S2 模型指挥；
+`decision` 事件保留实际后端返回的任务与执行状态供程序化调用者分析。
+
 ## 程序化 API
 
 ```js
@@ -52,6 +107,7 @@ import { createLocalServer, startLocalServer, stopLocalServer } from './server.m
 const server = createLocalServer({
   port: 0,              // 默认 3090
   tickMs: 500,          // 房间默认；100-5000 可在大厅配置
+  defaultPlayers: 2,    // 新建大厅默认人数，2 或 4
   autoTick: false,      // 测试用；生产默认 true
   replayDir: './data/replays', // 程序化调用省略时仅保留内存回放；CLI 默认启用磁盘记录
   mapFactory: ({ seed, players, width, height }) => spec, // 测试注入
@@ -175,7 +231,7 @@ node tournament.mjs freeze tournament.example.json
 node tournament.mjs run ./runs/local-test
 ```
 
-配置见 `tournament.example.json`，示例使用四个独立的示范 RPC 策略，生成 1v1 与 FFA；它们仅用于验证赛事流程。FFA 需要至少四个不同 id；
+配置见 `tournament.example.json`，示例使用 city-half-1、冻结旧 S1、冻结新 S1 和 easy 四个独立进程，生成 1v1 与 FFA。FFA 需要至少四个不同 id；
 同一后端可用不同 id 注册为独立席位，此时必须明确标为自对弈。rosterFile 沿用已有赛事的数组格式，每项含 id、command、modes，可另设 cwd、version、init。
 init 原样传给适配器；是否应用搜索预算由适配器决定。结果分别记录声明配置和适配器返回的 options，不能仅凭配置判定预算已生效。
 默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。

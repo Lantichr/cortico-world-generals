@@ -1,50 +1,58 @@
 [
   {
-    "id": "route-1",
+    "id": "city-half-1",
     "command": [
       "node",
-      "examples/route-agent.mjs"
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "city-half-1"
     ],
     "modes": [
       "duel",
       "ffa"
     ],
-    "version": "example-v1"
+    "version": "harris@71e6b58:bot_blob+s2-city-half/1"
   },
   {
-    "id": "route-2",
+    "id": "s1-old",
     "command": [
       "node",
-      "examples/route-agent.mjs"
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "s1-old"
     ],
     "modes": [
       "duel",
       "ffa"
     ],
-    "version": "example-v1"
+    "version": "6feaa73+minimal-ffa@22c9f9b"
   },
   {
-    "id": "route-3",
+    "id": "s1-new",
     "command": [
       "node",
-      "examples/route-agent.mjs"
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "s1-new"
     ],
     "modes": [
       "duel",
       "ffa"
     ],
-    "version": "example-v1"
+    "version": "45d5572"
   },
   {
-    "id": "route-4",
+    "id": "easy",
     "command": [
       "node",
-      "examples/route-agent.mjs"
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "easy"
     ],
     "modes": [
       "duel",
       "ffa"
     ],
-    "version": "example-v1"
+    "version": "local-easy/1"
   }
 ]

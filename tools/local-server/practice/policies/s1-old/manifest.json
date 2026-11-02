@@ -1,0 +1,21 @@
+{
+  "profile": "s1-old",
+  "commit": "22c9f9bd7280f00c618eb0ca31acb6d167c70449",
+  "baseCommit": "6feaa73",
+  "entry": "agent/agent.ts",
+  "files": {
+    "agent/agent.ts": "8b3b81940abcf5fa30fdf52d902aca4f1e1e14baa9e6b27829afe18e79740f0e",
+    "agent/analysis.ts": "b621eaeccee6c93ddf5c15b91edcc9e38f218a3d481c2a5ba189f5865a1535a5",
+    "agent/contracts.ts": "dda1cf308a0e28f942f5532c26f7526168a077158a5e9f5d5ad88c6b7ce2cb48",
+    "agent/defense.ts": "f62a75ace13231e296cb9dfc0da0ccddea47c7dc6d9e5b7adeb59e4dc06764f5",
+    "agent/fallback.ts": "db0772f21cac785eef0b0786e7c1f6b21585e65368e98fd0fe79e4d4412ed144",
+    "agent/gather-tree.ts": "88668dfee16af3e9a1e0cc20c9415be184adb8043a382d539b5140c4cac1c2c0",
+    "agent/gather.ts": "bb804db733d50b2cd806412ea1fce619b68f5543b23b4758bef1b9380a497849",
+    "agent/search.ts": "0e65f32974c2777c2f65be5fc4545ea1a255b6fbef5f320c38db60466570c1bd",
+    "agent/strategy.ts": "6045ff3d155e3e03cc1e392e6ec49eea0ffadd68eed64a421f2d405c244dcae6",
+    "agent/tasks.ts": "4d3c91ebc9d64997ed3ea8ec5b2ac2121b4fe1db97463207730b7469eaf07c0a",
+    "agent/timing.ts": "2069445cf6e57b6a57aafa018d576f0dc5f566bed60706d71102867bc623f344",
+    "agent/transport.ts": "5b6e0298ebca629efed9078051e90bf6c25374721d0fd96b3a3339884da2e625"
+  },
+  "adaptation": "multiplayer admission only; policy unchanged from 6feaa73"
+}

@@ -51,10 +51,13 @@ function normalizeOptions(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) options = {};
   const tickMs = readInteger(options.tickMs, 500, 50, 10_000, 'tickMs');
   const port = readInteger(options.port, 3090, 0, 65_535, 'port');
+  const defaultPlayers = options.defaultPlayers ?? 2;
+  if (![2, 4].includes(defaultPlayers)) throw new Error('defaultPlayers must be 2 or 4');
   if (options.host !== undefined && options.host !== HOST) throw new Error(`host must be ${HOST}`);
   return {
     host: HOST,
     port,
+    defaultPlayers,
     tickMs,
     autoTick: options.autoTick !== false,
     replayDir: options.replayDir,
@@ -288,11 +291,11 @@ export function createLocalServer(options = {}) {
       id,
       lobbyIndex: state.nextLobbyIndex++,
       lobbyRevision: 0,
-      maxPlayers: 2,
+      maxPlayers: cfg.defaultPlayers,
       mode: 'standard',
       terrain: [],
-      width: mapSizeForPlayers(2),
-      height: mapSizeForPlayers(2),
+      width: mapSizeForPlayers(cfg.defaultPlayers),
+      height: mapSizeForPlayers(cfg.defaultPlayers),
       useDefaultMapSize: true,
       scenario: null,
       seed: randomInt(1, 2_147_483_647),

@@ -10,15 +10,16 @@
   "scripts": {
     "start": "node cli.mjs",
     "prepare:engines": "node scripts/prepare-engines.mjs",
-    "test": "node --import tsx --no-warnings --test --test-isolation=none --test-timeout=60000 \"tests/*.test.mjs\""
+    "test": "node --import tsx --no-warnings --test --test-isolation=none --test-timeout=60000 \"tests/*.test.mjs\"",
+    "start:practice": "node practice.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "tsx": "^4.19.2"
   },
   "devDependencies": {
-    "jsdom": "^30.0.1",
-    "tsx": "^4.19.2"
+    "jsdom": "^30.0.1"
   },
   "license": "MIT",
   "packageManager": "pnpm@11.5.0"
