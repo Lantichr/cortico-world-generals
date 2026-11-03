@@ -14,32 +14,18 @@
     "version": "harris@71e6b58:bot_blob+s2-city-half/1"
   },
   {
-    "id": "s1-old",
+    "id": "naive",
     "command": [
       "node",
       "practice/rpc-agent.mjs",
       "--profile",
-      "s1-old"
+      "naive"
     ],
     "modes": [
       "duel",
       "ffa"
     ],
-    "version": "6feaa73+minimal-ffa@22c9f9b"
-  },
-  {
-    "id": "s1-new",
-    "command": [
-      "node",
-      "practice/rpc-agent.mjs",
-      "--profile",
-      "s1-new"
-    ],
-    "modes": [
-      "duel",
-      "ffa"
-    ],
-    "version": "45d5572"
+    "version": "local-naive/1"
   },
   {
     "id": "easy",
@@ -53,6 +39,34 @@
       "duel",
       "ffa"
     ],
-    "version": "local-easy/1"
+    "version": "local-easy/2"
+  },
+  {
+    "id": "medium",
+    "command": [
+      "node",
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "medium"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "45d5572"
+  },
+  {
+    "id": "hard",
+    "command": [
+      "node",
+      "practice/rpc-agent.mjs",
+      "--profile",
+      "hard"
+    ],
+    "modes": [
+      "duel",
+      "ffa"
+    ],
+    "version": "6feaa73+minimal-ffa@22c9f9b"
   }
 ]

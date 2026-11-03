@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `public/app.js`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -59,26 +59,30 @@ pnpm start:practice
 | `--bots` 中的名字 | 来源与行为 |
 |---|---|
 | `city-half-1` | 当前扩展内的 Harris 后端；需要 Python 3.10+，不启动 Cortico、Persona 或 LLM |
-| `s1-old` | 旧版 `6feaa73` 的最小 FFA 适配 `22c9f9b`，策略源码冻结 |
-| `s1-new` | `45d5572`，策略源码冻结，不含后续实验改动 |
-| `easy` | 每四 turn 最多移动一次，至少六兵才出发；只做相邻扩张或兵力足够的进攻，不集兵、不攻城、不主动回防 |
+| `naive` | 原 easy；每四 turn 最多移动一次，至少六兵起步，不集兵、不攻城、不主动回防 |
+| `easy` | 基础攻城、攻将、回防与拦截；普通行动每两 turn 一次，紧急防守可立即行动 |
+| `medium` | 冻结 `45d5572`；`s1-new` 为兼容别名 |
+| `hard` | 旧版 `6feaa73` 的最小 FFA 适配 `22c9f9b`；`s1-old` 为兼容别名 |
 
-旧、新表示版本来源；easy 的低频与简化动作用于降低陪练强度，不代表经过完整实力排名。
+档位名是陪练入口；medium/hard 保持对应冻结策略，名称不构成完整实力排名。
 冻结策略从本工具内的源码加载，启动时验证 SHA256，不依赖 Git、旧工作树或网络下载。
 city-half-1 使用同一 Git 仓中的 `src/agent/city-half/`；只安装本工具的依赖即可运行陪练。
 
 ```bash
-# 换成较弱陪练
+# 最简单的原 easy
+pnpm start:practice --bots naive
+
+# 具备基础攻防的 easy
 pnpm start:practice --bots easy
 
 # 一个真人与三个不同陪练，自动建立四人大厅
-pnpm start:practice --bots city-half-1,s1-old,s1-new --room ffa-practice
+pnpm start:practice --bots city-half-1,hard,medium --room ffa-practice
 
 # 四种策略直接机机对局；展示网址由命令打印
-pnpm start:practice --bots city-half-1,s1-old,s1-new,easy --human-seats 0
+pnpm start:practice --bots city-half-1,hard,medium,easy --human-seats 0
 
 # 加入已启动的本机服务器；真人先加入，并将大厅人数设为总人数
-pnpm start:practice --server http://127.0.0.1:3090/ --bots s1-new --room 1asu
+pnpm start:practice --server http://127.0.0.1:3090/ --bots medium --room 1asu
 
 # 本机 Python 不叫 python 时指定路径
 pnpm start:practice --python /path/to/python
@@ -95,9 +99,33 @@ pnpm start:practice --python /path/to/python
 进程出错会报告并停止本次陪练会话；断线后不自动重连。Ctrl+C 停止陪练，以及该命令自己创建的服务器。
 只连接回环 HTTP 服务，不使用正式站账号。
 
-旧、新 S1 只支持标准与 City-State；不兼容的规则会报错停止，不能通过切换界面选项绕过。
+easy、medium、hard 只支持标准与 City-State；不兼容的规则会报错停止，不能通过切换界面选项绕过。
 city-half-1 的特殊规则边界与扩展一致。这里只运行各策略的自主部分，没有 S2 模型指挥；
 `decision` 事件保留实际后端返回的任务与执行状态供程序化调用者分析。
+
+### easy 的行为边界
+
+easy 以一股主力沿最多 12 步的短路径行动，优先攻击兵力足够的已知敌将或城市，再扩张与探雾。
+它保留仍可执行的目标，并只在观测到处理序号推进、来源兵力减少且目的格归己方后更新主力位置。
+附近其他大股兵可沿最多六步的己方路线补到主力，没有多源集兵树。
+
+防守只考虑王城四步内当前可见的敌军，按其中最大一股的行军剩余兵量留守，不汇总多股同时攻击。
+能直接消灭相邻进攻者时拦截；王城不足时寻找能在最近敌军到达前增援的己方兵源。
+它不估算隐藏兵团，不搜索长期防守方案；路径兵量按当前格子估算，执行前逐步核对。
+naive 可接受服务器支持的特殊规则，但不按特殊机制规划。
+
+### 原 easy 配置迁移
+
+`easy` 现在指基础攻防策略，原低频策略改用 `naive`；旧 `s1-new`、`s1-old` 命令仍可使用。
+已有 RPC 名单需要保持原 easy 行为时，先查看迁移预览，再选择写入：
+
+```bash
+node scripts/migrate-practice-profiles.mjs /path/to/roster.json
+node scripts/migrate-practice-profiles.mjs /path/to/roster.json --write
+```
+
+写入会备份并原子替换名单，只修改旧 easy 的 RPC 参数与已识别的版本标记，保留策略 ID、其他选项和外部命令。
+已标记 `local-easy/2` 的新 easy 保留。冻结赛事使用新的 runDir，不改写旧 manifest 或已有赛果。
 
 ## 程序化 API
 
@@ -231,7 +259,7 @@ node tournament.mjs freeze tournament.example.json
 node tournament.mjs run ./runs/local-test
 ```
 
-配置见 `tournament.example.json`，示例使用 city-half-1、冻结旧 S1、冻结新 S1 和 easy 四个独立进程，生成 1v1 与 FFA。FFA 需要至少四个不同 id；
+配置见 `tournament.example.json`，示例包含 city-half-1、naive、easy、medium、hard 五种策略，生成两两 1v1 与四人组合 FFA。FFA 需要至少四个不同 id；
 同一后端可用不同 id 注册为独立席位，此时必须明确标为自对弈。rosterFile 沿用已有赛事的数组格式，每项含 id、command、modes，可另设 cwd、version、init。
 init 原样传给适配器；是否应用搜索预算由适配器决定。结果分别记录声明配置和适配器返回的 options，不能仅凭配置判定预算已生效。
 默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。

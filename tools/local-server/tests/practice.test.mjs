@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { createPolicy, profiles, verifiedPolicy } from '../practice/profiles.mjs';
+import { createPolicy, profiles, verifiedPolicy, resolveProfile } from '../practice/profiles.mjs';
 import { startPractice, parsePracticeArgs } from '../practice.mjs';
 import { localOrigin, startCompanion } from '../practice/companion.mjs';
 import { playServerGame } from '../tournament.mjs';
@@ -13,6 +13,7 @@ import { launch } from './support/harness.mjs';
 import { ProtocolClient } from '../socket-client.mjs';
 
 const agent = fileURLToPath(new URL('../practice/rpc-agent.mjs', import.meta.url));
+const fourProfiles = ['city-half-1', 'hard', 'medium', 'easy'];
 const adjacent = { id: 'practice-adjacent', width: 3, height: 3, generals: [0, 1], cities: [], mountains: [], mode: 'standard',
   initialTiles: [{ index: 0, owner: 0, armies: 100 }, { index: 1, owner: 1, armies: 5 }] };
 function temp(t) {
@@ -32,8 +33,8 @@ test('frozen old and new profiles verify every source and retain their separate 
   assert.equal(verifiedPolicy('s1-new').manifest.commit, '45d5572bc2f7cf02a134be92f88d13d945c03dcd');
 });
 
-test('easy expands at most once per four turns and does not gather or attack cities', async t => {
-  const policy = await createPolicy('easy', { gameId: 'easy', width: 3, height: 3, playerCount: 2, playerIndex: 0 });
+test('naive expands at most once per four turns and does not gather or attack cities', async t => {
+  const policy = await createPolicy('naive', { gameId: 'naive', width: 3, height: 3, playerCount: 2, playerIndex: 0 });
   t.after(() => policy.close());
   const o = { width: 3, height: 3, terrain: [0, -1, -1, -1, -1, -1, -1, -1, 1], armies: [20, 0, 0, 0, 0, 0, 0, 0, 5],
     cities: [1], generals: [0, 8], scores: [] };
@@ -55,7 +56,7 @@ for (const profile of Object.keys(profiles)) test(`${profile} plays through a re
 });
 
 test('all four profiles compete in a four-seat socket tournament without a Persona or model', async t => {
-  const dir = temp(t), roster = Object.keys(profiles).map(id => ({ id, modes: ['duel', 'ffa'],
+  const dir = temp(t), roster = fourProfiles.map(id => ({ id, modes: ['duel', 'ffa'],
     command: [process.execPath, agent, '--profile', id], version: profiles[id].implementation }));
   const map = { id: 'four-practice', width: 3, height: 3, generals: [0, 2, 6, 8], cities: [], mountains: [],
     initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner ? 5 : 200 })) };
@@ -63,7 +64,7 @@ test('all four profiles compete in a four-seat socket tournament without a Perso
     { policy: { maxTurns: 80, deadlineMs: 10000, hardWatchdogMs: 15000 } });
   assert.equal(result.valid, true, result.error); assert.notEqual(result.winner, null, JSON.stringify(result));
   assert.ok(result.stats.every(s => s.steps > 0));
-  assert.deepEqual(result.implementations, Object.values(profiles).map(p => p.implementation));
+  assert.deepEqual(result.implementations, fourProfiles.map(id => profiles[id].implementation));
 });
 
 for (const profile of Object.keys(profiles)) test(`${profile} live companion joins, votes, settles a move and stops`, async t => {
@@ -212,7 +213,7 @@ test('launcher can be stopped while waiting for humans without leaving a port or
 });
 
 test('machine-only live launcher finishes a four-profile game and releases its owned server', async t => {
-  const dir = temp(t), trace = [], session = await startPractice({ bots: Object.keys(profiles), humanSeats: 0, port: 0,
+  const dir = temp(t), trace = [], session = await startPractice({ bots: fourProfiles, humanSeats: 0, port: 0,
     logDir: dir, replayDir: path.join(dir, 'replays'), onEvent: e => trace.push(e),
     serverOptions: { autoTick: false, mapFactory: () => ({ width: 3, height: 3, generals: [0, 2, 6, 8], mountains: [], cities: [],
       initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner ? 5 : 200 })) }) } });
@@ -222,10 +223,10 @@ test('machine-only live launcher finishes a four-profile game and releases its o
   const room = () => session.server.state.rooms.get('practice');
   for (let i = 0; i < 80 && room().phase === 'playing'; i++) {
     const turn = room().game.referee.turn;
-    await until(() => Object.keys(profiles).every((profile, seat) => !room().game.referee.alive[seat]
+    await until(() => fourProfiles.every((profile, seat) => !room().game.referee.alive[seat]
       || trace.some(e => e.kind === 'decision' && e.profile === profile && e.turn === turn)), `four decisions at ${turn}`);
     // Sent follows decision in the same worker callback; wait for actual socket admission before settlement.
-    await until(() => Object.keys(profiles).every((profile, seat) => !trace.some(e => e.kind === 'sent' && e.profile === profile && e.turn === turn)
+    await until(() => fourProfiles.every((profile, seat) => !trace.some(e => e.kind === 'sent' && e.profile === profile && e.turn === turn)
       || room().players[seat].queue.length > 0), `four admissions at ${turn}`);
     session.server.tick();
   }
@@ -264,8 +265,8 @@ test('unsupported modes, remote servers, invalid profiles and missing Python fai
   assert.throws(() => localOrigin('https://generals.io/'), /loopback/);
   assert.throws(() => localOrigin('http://127.0.0.1:3090/path'), /loopback/);
   assert.throws(() => parsePracticeArgs(['--port', 'NaN']), /Invalid/);
-  await assert.rejects(startPractice({ bots: ['unknown'] }), /known profiles/);
-  await assert.rejects(startPractice({ bots: ['constructor'] }), /known profiles/);
+  await assert.rejects(startPractice({ bots: ['unknown'] }), /Unknown profile/);
+  await assert.rejects(startPractice({ bots: ['constructor'] }), /Unknown profile/);
   await assert.rejects(createPolicy('s1-old', { modifiers: [9] }), /standard and City-State/);
   await assert.rejects(createPolicy('city-half-1', { width: 3, height: 3, playerCount: 2, playerIndex: 0 },
     { pythonExecutable: 'missing-practice-python' }), /Python 3.10/);

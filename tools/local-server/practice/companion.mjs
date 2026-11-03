@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ProtocolClient, decodeMap } from '../socket-client.mjs';
 import { RpcClient } from '../referee/rpc-client.mjs';
-import { assertSupported, profiles } from './profiles.mjs';
+import { assertSupported, profiles, resolveProfile } from './profiles.mjs';
 
 export function localOrigin(value) {
   const url = new URL(value);
@@ -22,7 +22,7 @@ class CompanionClient extends ProtocolClient {
 
 export async function startCompanion({ serverUrl, room, profile, label, logDir, policyOptions = {}, onEvent = () => {} }) {
   const base = localOrigin(serverUrl);
-  if (!Object.hasOwn(profiles, profile)) throw new Error(`Unknown profile ${profile}`);
+  profile = resolveProfile(profile);
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(room)) throw new Error('Invalid room name');
   fs.mkdirSync(logDir, { recursive: true });
   const events = new EventEmitter(), identity = randomUUID(), logId = randomUUID(), name = label ?? `[Bot] ${profiles[profile].label}`;

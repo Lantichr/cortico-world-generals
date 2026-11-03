@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { profiles } from './practice/profiles.mjs';
+import { profiles, profileAliases, resolveProfile } from './practice/profiles.mjs';
 import { localOrigin, startCompanion } from './practice/companion.mjs';
 
 export function parsePracticeArgs(argv) {
@@ -30,8 +30,8 @@ export function parsePracticeArgs(argv) {
 }
 
 export async function startPractice(options = {}) {
-  const bots = options.bots ?? ['city-half-1'], humanSeats = options.humanSeats ?? 1, count = bots.length + humanSeats;
-  if (!bots.length || bots.some(profile => !Object.hasOwn(profiles, profile)) || !Number.isSafeInteger(humanSeats) || humanSeats < 0 || ![2, 4].includes(count))
+  const bots = (options.bots ?? ['city-half-1']).map(resolveProfile), humanSeats = options.humanSeats ?? 1, count = bots.length + humanSeats;
+  if (!bots.length || !Number.isSafeInteger(humanSeats) || humanSeats < 0 || ![2, 4].includes(count))
     throw new Error('Choose known profiles and human seats totaling two or four players');
   const room = options.room ?? 'practice';
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(room)) throw new Error('Invalid room name');
@@ -110,10 +110,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const options = parsePracticeArgs(process.argv.slice(2));
     if (options.help || options.list) {
-      console.log('用法: node practice.mjs [--bots city-half-1,s1-old,s1-new,easy] [--human-seats 1] [--room practice]');
+      console.log('用法: node practice.mjs [--bots city-half-1,naive,easy,medium,hard] [--human-seats 1] [--room practice]');
       console.log('新建服务器: --port 3090 --tick-ms 500；加入已有服务器: --server http://127.0.0.1:3090/');
       console.log('Python 路径: --python <命令或完整路径>；输出目录: --log-dir <目录>；人数合计须为 2 或 4。');
       for (const [id, info] of Object.entries(profiles)) console.log(`${id}: ${info.implementation}`);
+      for (const [alias, id] of Object.entries(profileAliases)) console.log(`${alias} -> ${id}`);
     } else {
       const session = await startPractice({ ...options, onEvent: event => {
         if (event.kind === 'waiting') {

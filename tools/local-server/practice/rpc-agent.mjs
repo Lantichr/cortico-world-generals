@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import { createPolicy } from './profiles.mjs';
 
 const args = process.argv.slice(2);
-if (args.length !== 2 || args[0] !== '--profile') throw new Error('Usage: node practice/rpc-agent.mjs --profile <city-half-1|s1-old|s1-new|easy>');
+if (args.length !== 2 || args[0] !== '--profile') throw new Error('Usage: node practice/rpc-agent.mjs --profile <city-half-1|naive|easy|medium|hard>');
 let policy;
 try {
   for await (const line of readline.createInterface({ input: process.stdin, crlfDelay: Infinity })) {
