@@ -68,7 +68,7 @@ class Tile(object):
 			self.isGeneral = False
 			if self not in gamemap.cities:
 				gamemap.cities.append(self)
-			if self._general_index != -1 and self._general_index < 8:
+			if self._general_index != -1 and self._general_index < len(gamemap.generals):
 				gamemap.generals[self._general_index] = None
 				self._general_index = -1
 		elif isGeneral:

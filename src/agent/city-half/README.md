@@ -31,6 +31,14 @@ Copyright (c) 2017 Harris Christiansen. The package uses `BotConfig.strong()`.
 The unused `bot_base` import in `base/bot_moves.py` is removed; the standalone `startup`
 import in `bot_blob.py` runs only under `__main__`. These import changes exclude the
 network client and graphical viewer without changing policy functions.
+The vendored `Map` sizes its per-player `tiles` and `generals` containers from
+`max(16, playerCount + 4)` rather than a fixed 16. The extra four tail slots hold the
+negative terrain categories used by `Tile.update` (`-1` neutral, `-2` mountain, `-3` fog,
+`-4` obstacle), so the last player never shares a bucket with neutral terrain; `generals`
+uses the same length. The city conversion clears a general pointer by container length.
+Two- and four-seat games keep the original 16-entry layout and behavior; seats 16 and above
+keep their own tiles, general and score, including the last enemy seat. The local
+modification remains under the vendor MIT license above.
 
 The JSONL adapter, bridge and RPC loop are MIT-licensed extension code. `harris_env.py`
 resolves only the packaged vendor directory. No workspace paths, virtual environment or

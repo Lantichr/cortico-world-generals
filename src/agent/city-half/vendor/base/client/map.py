@@ -27,9 +27,13 @@ class Map(object):
 		self.swamps = [(c // self.cols, c % self.cols) for c in start_data['swamps']] 	# List [(y,x)] of swamps
 		self._setSwamps()
 		self.turn = data['turn']														# Integer Turn # (1 turn / 0.5 seconds)
-		self.tiles = [[] for x in range(16)]											# List of 8 (+ extra) Players Tiles
+		# Four tail slots keep negative terrain indices separate from player indices.
+		# Two- and four-seat games retain the 16-entry layout.
+		player_count = max(len(self.usernames), len(data.get('generals') or []))
+		player_slots = max(16, player_count + 4)
+		self.tiles = [[] for x in range(player_slots)]								# Players 0..n-1, then -4..-1
 		self.cities = []																# List of City Tiles
-		self.generals = [None for x in range(16)]										# List of 8 (+ extra) Generals (None if not found)
+		self.generals = [None for x in range(player_slots)]							# List of Players Generals (None if not found)
 		self._setGenerals()
 		self.stars = []																	# List of Player Star Ratings
 		self.scores = self._getScores(data)												# List of Player Scores
