@@ -153,12 +153,16 @@ button.small { padding: 5px 10px; font-size: 13px; }
 }
 
 .player.self { border-color: var(--accent); }
+.player.dead { opacity: .65; border-style: dashed; }
 .player .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player .tags { display: flex; gap: 5px; flex: none; }
 .tag { padding: 1px 6px; border-radius: 999px; font-size: 11px; background: #30343d; color: var(--muted); }
 .tag.ready { background: #1f4a33; color: #9be8b6; }
 .tag.host { background: #4a3f1d; color: #f5dc8a; }
 .tag.self { background: #3b3a22; color: #f5e7a3; }
+.tag.dead { background: #3a2327; color: #e3a0a8; }
+.tag.reserved { background: #27364a; color: #a9c9ee; }
+.branch-info { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--panel-2); color: var(--text); }
 
 .settings {
   display: flex;

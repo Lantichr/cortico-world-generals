@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `replay-branch.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -92,15 +92,16 @@ pnpm start:practice --server http://127.0.0.1:3090/ --bots medium --room 1asu
 pnpm start:practice --python /path/to/python
 ```
 
-`--human-seats` 默认 1，真人席位与陪练数量之和必须为 2–32；可重复同一策略名。
-`--port` 默认 3090，`--tick-ms` 默认 500，`--log-dir` 默认独立的 `data/practice/<id>/`。
+`--human-seats` 默认 1；普通房间的真人与陪练数量之和必须为 2–32。加入回放分支房时，该总数必须等于分支的存活席位
+（例如原 3 席淘汰 1 人后剩 2 个存活席位，就使用 1 名真人 + 1 个陪练）；分支的固定席位数仍为 3，不会为陪练重编号或复活淘汰席位。
+可重复同一策略名。`--port` 默认 3090，`--tick-ms` 默认 500，`--log-dir` 默认独立的 `data/practice/<id>/`。
 3090 已有服务时使用 `--server`，或指定其他端口；命令不会接管或停止已有服务。
 连接已有服务器不需要本机引擎缓存。
 `node practice.mjs --list` 列出策略来源，不需要引擎缓存或 Python。
 
 每个陪练使用随机本机身份和独立策略子进程，仅读取自己的雾视野。房间重开后重新初始化策略并投准备票；
 结束后不自行重开。暂停时停止新决策发送；同一时刻最多保留一个待确认移动，旧 turn 的迟到结果丢弃。
-进程出错会报告并停止本次陪练会话；断线后不自动重连。Ctrl+C 停止陪练，以及该命令自己创建的服务器。
+策略进程出错会报告并停止本次陪练会话；网络断线在席位宽限期内自动重连。Ctrl+C 停止陪练，以及该命令自己创建的服务器。
 只连接回环 HTTP 服务，不使用正式站账号。
 
 easy、medium、hard 只支持标准与 City-State；不兼容的规则会报错停止，不能通过切换界面选项绕过。
@@ -143,6 +144,8 @@ const server = createLocalServer({
   reconnectGraceMs: 30000, // 网络断开后保留席位的宽限期；0 表示立即按旧语义处理
   autoTick: false,      // 测试用；生产默认 true
   replayDir: './data/replays', // 程序化调用省略时仅保留内存回放；CLI 默认启用磁盘记录
+  branchRoomTtlMs: 600000, // 未连接的回放分支大厅清理时间；1000-3600000
+  branchReservationTtlMs: 120000, // 分支创建者未认领时保留席位的释放时间；100-3600000
   mapFactory: ({ seed, players, width, height }) => spec, // 测试注入
 });
 await server.start();
@@ -173,10 +176,10 @@ await server.stop();
 - 地图宽、高各为 8–64 格；关闭“按人数使用默认尺寸”后可分别设置，支持矩形。
   默认尺寸为 2 人 15×15、4 人 17×17。自定义尺寸在切换人数或重开时保留。
   API 使用整数 `width`、`height`；两者都为 `null` 时恢复按人数设置。非法请求不会部分更新配置。
-  正方形继续使用冻结基准生成器；矩形 1v1 为中心对称、FFA 为左右与上下对称，所有可通行格保持连通。
+  2/4 人正方形继续使用冻结基准生成器；矩形 1v1 为中心对称、4 人 FFA 为左右与上下对称。其他人数使用确定性生成器，所有可通行格保持连通。
   相同种子、尺寸与人数得到相同地图；尺寸配置不启用 custom-map 协议模式。
 - 结束后房主可 `POST /api/rooms/<room>/reset` 回到大厅；不会自动连续开局。
-- 加入后浏览器只在本地保存随机身份和名字。刷新/断线后必须重新加入；服务器不会恢复旧任务。
+- 浏览器在本地保存随机身份和名字；同一页面刷新或网络断线后，在席位宽限期内自动恢复当前快照，旧待发动作丢弃。
 - 大厅房主可用“编辑地图”读取当前初始图（随机或固定）、在本地编辑并应用；非房主、对局中与展示页不可打开。
 
 ## 地图编辑器
@@ -294,6 +297,33 @@ CLI 默认将每局追加到 `data/replays/<id>.jsonl`。日志保存初始布�
 HTTP 分页参数 `fromFrame` 从 0 开始，`maxFrames` 为 1–5000（默认 4001）；返回 totalFrames 和 nextFrame。
 动作记录 `/analysis` 使用 offset（默认 0）、limit（默认 500，上限 2000），返回 nextOffset；只返回己方命令、己方结算和公开时钟控制。
 
+## 回放分支
+
+网页回放面板的“从此处继续”对当前选中帧调用 `POST /api/replays/<id>/branch`。请求只能包含原参与者身份
+`privateId`、0-based `frameIndex`（0 为初始状态，N 为结算 N 次后的状态）、可选合法新房间名 `room` 和可选 `seat`
+（必须是存活席位）；不接受客户端 `branchSeed`、地图、状态或整份 record。源对局必须已结束，`privateId` 必须匹配内存参与者或磁盘 journal 的 HMAC 指纹；
+进行中的源对局：仅当同名房间当前的 `game.replayId` 恰为这条 record 时返回 409；同名房重开的另一局不会误伤旧回放。非参与者返回 403。
+分支房间、`branchSeed` 与源文件校验全部成功后才创建房间，失败不留下半房。
+`ReplayBranchError.code` 经接口映射：`invalid_frame_index/invalid_record/invalid_frame/truncated_record` 为 400；
+`invalid_seed/prefix_limit_exceeded/terminal_state/turn_mismatch/state_mismatch/engine_mismatch/rules_engine_mismatch` 为 409，响应保留具体错误信息。
+分支 seed 的 provenance 和引擎/rules 来源 hash 保存在新 replay header；普通/分支 replay 使用同一来源校验，旧 record 缺少来源时逐帧校验 `stateHash` 并标记 `legacy-unverified`，不伪造来源通过。
+
+分支房间是独立新对局：新 replay id、新 participants/gameId，固定保留源对局的原席位数与索引。淘汰席位是永久
+placeholder，不要求连接或准备；只有 `branch.liveSeats` 能被新玩家认领。创建者默认认领原席位（若仍存活）或第一个
+存活席位，也可在请求中指定一个存活席位；该席位在新房保留。HTTP 创建成功后网页显示可点击的“打开分支房间”链接；
+正常浏览器仍会自动 `location.assign` 到新房，链接作为未跳转时的可操作入口。原房结束后，网页先显式离开旧连接，
+再导航到新房；新页面凭本地身份认领保留席位。创建者的旧连接不会在 HTTP 创建时被强制迁移。未被认领的创建者保留席位在
+`branchReservationTtlMs` 后释放，避免其他玩家先加入后一直锁住准备；释放后 live 空位可由新连接正常认领。
+
+分支大厅保留原地图、规则和起始回合：人数、种子、地图、模式、场景和编辑器均只读，仅允许修改 `tickMs`。
+分支重置继续使用同一个 `branchSeed` 和原席位布局，不重新随机地图，也不删掉已淘汰席位。新局默认暂停，由持有控制权的
+存活玩家检查后继续；输入队列和 `attackIndex` 从 0 开始。
+
+分支 replay 的 header 保存 `branchSeed`（原始 `mapSpec` 与有界结算前缀），首帧由 `initialRefereeForReplay` 恢复；
+普通回放、分支回放、nested 分支和删除父 record 文件后的磁盘重启都不需要父文件或父进程。对外只返回
+`replayId/frameIndex/turn/matchKind/liveSeats/stateHash` 短信息，不返回 prefix、地图、moves 或身份。未连接的分支大厅
+在 `branchRoomTtlMs` 后清理；服务器停止时清理其 timer。
+
 ## 本地赛事
 
 `tournament.mjs` 把已有 JSONL RPC 适配器接入真实 Socket.IO 房间，复用冻结基准的 `makeSchedule`、`buildSummary` 和排名规则。
@@ -368,15 +398,16 @@ ws://127.0.0.1:<port>/socket.io/?EIO=4&transport=websocket
 | `GET /api/rooms/<room>/view?player=<index>` | 指定玩家的雾地图、公开排名和待处理队列；无身份、种子或全图 |
 | `GET /healthz` | 存活与房间数 |
 | `GET /api/rooms/<room>` | 公开大厅/状态；进行中不返回种子、地图或身份 |
-| `POST /api/rooms/<room>/options` | 房主在大厅修改人数、种子、tickMs、width、height |
+| `POST /api/rooms/<room>/options` | 房主在大厅修改人数、种子、tickMs、width、height；分支房只接受 tickMs |
 | `POST /api/rooms/<room>/control` | 房主控制游戏时钟或中止 |
 | `GET /api/scenarios` | 固定场景预设摘要 |
-| `POST /api/rooms/<room>/scenario` | 房主在大厅加载预设、导入场景或恢复随机地图 |
-| `POST /api/rooms/<room>/scenario/export` | 房主在大厅或结束后导出初始场景 |
-| `POST /api/rooms/<room>/reset` | 房主在结束后重开 |
-| `POST /api/replays/<id>` | 参赛者按自己的视野取回放帧 |
+| `POST /api/rooms/<room>/scenario` | 房主在大厅加载预设、导入场景或恢复随机地图；分支房拒绝 |
+| `POST /api/rooms/<room>/scenario/export` | 房主在大厅或结束后导出初始场景；分支房拒绝 |
+| `POST /api/rooms/<room>/reset` | 房主在结束后重开；分支房沿用同一 seed |
+| `POST /api/replays/<id>` | 参赛者按自己的视野取回放帧；分支记录从 branchSeed 状态开始 |
 | `POST /api/replays` | 按当前身份列出已结束回放 |
 | `POST /api/replays/<id>/analysis` | 己方命令与结算记录，分页 |
+| `POST /api/replays/<id>/branch` | 原参与者从 0-based frameIndex 创建独立分支房 |
 
 没有公开全图、全将或全视野端点。回放帧只由该参赛者的 `Referee.observe(player)` 生成。
 内存缓存最多 8 局、每局最多 4000 帧；启用磁盘记录后，该内存上限不会截断磁盘回放。
@@ -396,6 +427,9 @@ node --import tsx --no-warnings --test --test-isolation=none --test-timeout=6000
 16 个规则集成用例运行真实 Python S1，无 Persona 或 LLM。准备命令单独执行，测试没有联网下载步骤。
 大厅地图编辑器由 `tests/editor-integration.test.mjs` 用真实 JSDOM、WebSocket 与 HTTP 覆盖；其日志写入
 `artifacts/editor-integration-*.log`。
+回放分支由 `tests/replay-branch.test.mjs` 覆盖核心重建，由 `tests/replay-branch-integration.test.mjs` 用真实 HTTP、
+WebSocket、磁盘复盘和 JSDOM 覆盖权限、帧边界、分支房间、持久化重启、UI 导航和各规则；日志写入
+`artifacts/replay-branch-integration-*.log`。practice 分支用例需要允许 Node spawn 子进程的环境。
 
 ## 边界
 
@@ -403,5 +437,6 @@ node --import tsx --no-warnings --test --test-isolation=none --test-timeout=6000
 - 仅支持上述规则组合和 2–32 人、无队伍；引擎位宽平台上限为 32；生成地图长宽各为 8–64 格。
 - 不连接正式站、不启动真实 bot、不调用 LLM。
 - 官方回放引擎需要单独准备的固定快照；第三方服务若移除旧版本，需从已有存档导入。
+- 分支房不编辑地图；团队模式暂不提供。分支创建受原局已结束、原参与者身份、房间名不冲突和 `maxRooms` 限制；未连接的分支大厅按 `branchRoomTtlMs` 清理。
 - World 连接配置为 `serverUrl: "ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket"`，加入的 room 与网页 `/games/<room>` 一致。
 - 本工具的本机展示页允许操作者查看不同玩家的雾视角，仅适用于本机测试。

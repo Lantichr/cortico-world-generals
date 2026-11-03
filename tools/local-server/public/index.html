@@ -42,6 +42,7 @@
         <h2>大厅</h2>
         <span id="lobby-summary" class="muted"></span>
       </div>
+      <p id="branch-info" class="branch-info hidden"></p>
       <div id="lobby-players" class="player-list"></div>
       <div class="settings">
         <div class="scenario-settings">
@@ -175,8 +176,11 @@
         <label>帧 <input id="replay-frame-input" type="number" min="1" value="1"></label>
         <button id="replay-seek" type="button">跳转</button>
         <button id="replay-analysis" type="button">下载动作记录</button>
+        <button id="replay-branch" type="button">从此处继续</button>
+        <a id="replay-branch-link" class="hidden" target="_self" rel="noopener">打开分支房间</a>
         <button id="replay-close" type="button">关闭</button>
       </div>
+      <p id="replay-branch-hint" class="muted"></p>
       <p id="replay-message" class="message"></p>
     </section>
   </main>

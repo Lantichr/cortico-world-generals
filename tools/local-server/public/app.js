@@ -60,6 +60,7 @@ const state = {
   pending: [],
   nextAttackIndex: 1,
   serverAttackIndex: 0,
+  pendingBranchUrl: null,
   cells: null,
   result: null,
   replayId: null,
@@ -123,6 +124,18 @@ function setConnection(text, kind = '') {
 function showOnly(panel) {
   for (const id of ['join-panel', 'lobby-panel', 'game-panel', 'result-panel', 'replay-panel', 'archive-panel']) {
     $(id).classList.toggle('hidden', id !== panel);
+  }
+}
+
+function setBranchLink(url) {
+  const link = $('replay-branch-link');
+  if (!link) return;
+  if (url) {
+    link.href = url;
+    link.classList.remove('hidden');
+  } else {
+    link.removeAttribute('href');
+    link.classList.add('hidden');
   }
 }
 
@@ -330,6 +343,9 @@ function finishLeave(text) {
   state.leaving = false;
   cancelReconnect();
   try { sessionStorage.removeItem('generals.sessionRoom'); } catch { /* storage unavailable */ }
+  const pending = state.pendingBranchUrl;
+  state.pendingBranchUrl = null;
+  if (pending) { location.assign(pending); return; }
   showJoin(text, 'ok');
 }
 
@@ -337,6 +353,12 @@ function leaveCurrent() {
   invalidateEditor('leave');
   cancelReconnect();
   if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
+    if (state.pendingBranchUrl) {
+      const pending = state.pendingBranchUrl;
+      state.pendingBranchUrl = null;
+      location.assign(pending);
+      return;
+    }
     showJoin('已离开，请重新连接。', 'ok');
     return;
   }
@@ -599,30 +621,55 @@ function renderLobby() {
   if (!lobby) return;
   const names = Array.isArray(lobby.usernames) ? lobby.usernames : [];
   const force = Array.isArray(lobby.numForce) ? lobby.numForce : [];
+  const branch = lobby.branch && typeof lobby.branch === 'object' ? lobby.branch : null;
+  const liveSeats = Array.isArray(lobby.liveSeats) ? lobby.liveSeats : null;
+  const deadSeats = new Set(Array.isArray(lobby.deadSeats) ? lobby.deadSeats : []);
+  const reservedSeats = new Set(Array.isArray(lobby.reservedSeats) ? lobby.reservedSeats : []);
   const players = names.map((name, index) => ({
     index,
     name: typeof name === 'string' && name ? name : `玩家 ${index + 1}`,
     ready: force.includes(index),
+    dead: deadSeats.has(index),
+    reserved: reservedSeats.has(index),
   }));
   const list = $('lobby-players');
   list.replaceChildren();
   for (const player of players) {
     const row = document.createElement('div');
-    row.className = 'player' + (player.index === state.myIndex ? ' self' : '');
+    row.className = 'player' + (player.index === state.myIndex ? ' self' : '') + (player.dead ? ' dead' : '');
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = player.name;
     const tags = document.createElement('span');
     tags.className = 'tags';
-    if (player.index === 0) tags.append(tag('房主', 'host'));
+    if (player.index === state.ownerIndex) tags.append(tag('房主', 'host'));
     if (player.index === state.myIndex) tags.append(tag('我', 'self'));
-    tags.append(tag(player.ready ? '已准备' : '未准备', player.ready ? 'ready' : ''));
+    if (player.dead) tags.append(tag('已淘汰', 'dead'));
+    else if (player.reserved) tags.append(tag('已保留', 'reserved'));
+    else tags.append(tag(player.ready ? '已准备' : '未准备', player.ready ? 'ready' : ''));
     row.append(name, tags);
     list.append(row);
   }
   const count = players.length;
   const ready = force.length;
-  $('lobby-summary').textContent = `${count}/${lobby.playerCap ?? '?'} 人 · ${(lobby.options?.matchKind ?? (Number(lobby.playerCap) === 2 ? 'duel' : 'ffa')) === 'duel' ? '1v1' : 'FFA'} · 已准备 ${ready} 人`;
+  const kind = (lobby.options?.matchKind ?? (Number(lobby.playerCap) === 2 ? 'duel' : 'ffa')) === 'duel' ? '1v1' : 'FFA';
+  if (branch) {
+    const slots = Number(lobby.playerCap) || count;
+    const alive = liveSeats ? liveSeats.length : players.filter((player) => !player.dead).length;
+    $('lobby-summary').textContent = `${slots} 席 · ${kind} · 存活 ${alive} 席 · 已准备 ${ready} 人 · 来源第 ${branch.turn} 回合`;
+  } else {
+    $('lobby-summary').textContent = `${count}/${lobby.playerCap ?? '?'} 人 · ${kind} · 已准备 ${ready} 人`;
+  }
+  const branchInfo = $('branch-info');
+  if (branchInfo) {
+    if (branch) {
+      branchInfo.textContent = `分支起始：第 ${branch.turn} 回合；存活席位 ${liveSeats ? liveSeats.map((seat) => seat + 1).join('、') : '—'}。已淘汰席位不会要求连接或准备。`;
+      branchInfo.classList.remove('hidden');
+    } else {
+      branchInfo.textContent = '';
+      branchInfo.classList.add('hidden');
+    }
+  }
   const isHost = state.myIndex === state.ownerIndex;
   const options = lobby.options && typeof lobby.options === 'object' ? lobby.options : {};
   const scenario = options.localScenario;
@@ -635,39 +682,48 @@ function renderLobby() {
   for (const key of ['lookouts', 'observatories', 'swamps', 'deserts']) {
     const input = $(`terrain-${key}`);
     if (!state.settingsDirty) input.checked = (options.localTerrain ?? []).includes(key);
-    input.disabled = !isHost || !!scenario || state.leaving || $('mode-select').value !== 'standard';
+    input.disabled = !isHost || !!branch || !!scenario || state.leaving || $('mode-select').value !== 'standard';
   }
-  $('mode-select').disabled = !isHost || !!scenario || state.leaving;
+  $('mode-select').disabled = !isHost || !!branch || !!scenario || state.leaving;
   syncValue($('seed-input'), String(options.seed ?? ''));
   syncValue($('tick-input'), String(options.tickMs ?? 500));
   syncValue($('width-input'), String(options.width ?? 15));
   syncValue($('height-input'), String(options.height ?? 15));
   if (!state.settingsDirty) $('map-size-auto').checked = options.useDefaultMapSize !== false;
-  for (const element of [playersSelect, $('seed-input'), $('tick-input'), $('save-settings'), $('random-seed')]) {
-    element.disabled = !isHost || state.leaving;
+  for (const element of [playersSelect, $('seed-input'), $('random-seed')]) {
+    element.disabled = !isHost || !!branch || state.leaving;
   }
-  $('map-size-auto').disabled = !isHost || state.leaving;
-  for (const id of ['width-input', 'height-input']) $(id).disabled = !isHost || state.leaving || $('map-size-auto').checked;
-  for (const id of ['scenario-select', 'load-scenario', 'import-scenario', 'export-scenario', 'clear-scenario']) $(id).disabled = !isHost || state.leaving;
+  $('tick-input').disabled = !isHost || state.leaving;
+  $('save-settings').disabled = !isHost || state.leaving;
+  $('map-size-auto').disabled = !isHost || !!branch || state.leaving;
+  for (const id of ['width-input', 'height-input']) $(id).disabled = !isHost || !!branch || state.leaving || $('map-size-auto').checked;
+  for (const id of ['scenario-select', 'load-scenario', 'import-scenario', 'export-scenario', 'clear-scenario']) {
+    $(id).disabled = !isHost || !!branch || state.leaving;
+  }
   $('clear-scenario').disabled ||= !scenario;
-  $('scenario-label').textContent = scenario ? `${scenario.title} · ${scenario.hash.slice(0, 8)}` : '随机地图';
-  if (scenario) {
-    for (const id of ['players-select', 'seed-input', 'random-seed', 'width-input', 'height-input', 'map-size-auto']) $(id).disabled = true;
+  $('scenario-label').textContent = branch ? '分支起始地图 · 只读'
+    : scenario ? `${scenario.title} · ${scenario.hash.slice(0, 8)}` : '随机地图';
+  if (scenario || branch) {
+    for (const id of ['players-select', 'seed-input', 'random-seed', 'width-input', 'height-input', 'map-size-auto', 'mode-select']) $(id).disabled = true;
   }
-  $('settings-hint').textContent = isHost ? '满员并全部准备后开始。' : '只有房主可以修改设置。';
-  const canEdit = isHost && !state.leaving && state.phase === 'lobby';
+  $('settings-hint').textContent = branch
+    ? '分支房间保留原地图、席位和起始回合；只能调整每回合毫秒，选定状态不可再编辑。'
+    : isHost ? '满员并全部准备后开始。' : '只有房主可以修改设置。';
+  const canEdit = isHost && !branch && !state.leaving && state.phase === 'lobby';
   const editorButton = $('open-editor');
   if (editorButton) {
     const editorOpen = editorButton.dataset.editorOpen === 'true';
     editorButton.dataset.canEdit = canEdit ? 'true' : 'false';
     editorButton.dataset.room = ROOM;
     editorButton.disabled = !canEdit || editorOpen;
-    editorButton.title = canEdit ? '读取当前初始地图并在本地编辑' : '只有房主可以在大厅编辑地图';
+    editorButton.title = branch ? '分支房间固定使用所选起始状态，不能编辑地图'
+      : canEdit ? '读取当前初始地图并在本地编辑' : '只有房主可以在大厅编辑地图';
   }
   dispatchEditorEvent('generals:editor-permission', { allowed: canEdit, room: ROOM });
   const isReady = force.includes(state.myIndex);
+  const myPlayer = players[state.myIndex];
   $('ready-button').textContent = isReady ? '取消准备' : '准备';
-  $('ready-button').disabled = state.myIndex === null || state.leaving;
+  $('ready-button').disabled = state.myIndex === null || !!myPlayer?.dead || state.leaving;
   syncValue($('lobby-name-input'), state.name);
   $('rename-button').disabled = state.leaving;
   setConnection('已连接', 'ok');
@@ -682,20 +738,21 @@ function tag(text, kind) {
 
 async function saveSettings() {
   invalidateEditor('scenario-settings');
-  const players = Number($('players-select').value);
-  const seed = Number($('seed-input').value);
+  const branch = !!state.lobby?.branch;
   const tickMs = Number($('tick-input').value);
   try {
-    const result = await postJson(`/api/rooms/${encodeURIComponent(ROOM)}/options`, {
-      privateId: state.privateId,
-      players,
-      seed,
-      tickMs,
-      mode: $('mode-select').value,
-      terrain: $('mode-select').value === 'standard' ? ['lookouts', 'observatories', 'swamps', 'deserts'].filter(key => $(`terrain-${key}`).checked) : [],
-      width: $('map-size-auto').checked ? null : Number($('width-input').value),
-      height: $('map-size-auto').checked ? null : Number($('height-input').value),
-    });
+    const result = branch
+      ? await postJson(`/api/rooms/${encodeURIComponent(ROOM)}/options`, { privateId: state.privateId, tickMs })
+      : await postJson(`/api/rooms/${encodeURIComponent(ROOM)}/options`, {
+        privateId: state.privateId,
+        players: Number($('players-select').value),
+        seed: Number($('seed-input').value),
+        tickMs,
+        mode: $('mode-select').value,
+        terrain: $('mode-select').value === 'standard' ? ['lookouts', 'observatories', 'swamps', 'deserts'].filter(key => $(`terrain-${key}`).checked) : [],
+        width: $('map-size-auto').checked ? null : Number($('width-input').value),
+        height: $('map-size-auto').checked ? null : Number($('height-input').value),
+      });
     state.settingsDirty = false;
     syncRoomSettings(result.room);
     setMessage('lobby-message', '设置已保存。', 'ok');
@@ -1447,6 +1504,39 @@ async function openReplay() {
   return loadReplay(state.replayId, 'result');
 }
 
+function replayFrameIndex() {
+  const replay = state.replay;
+  if (!replay) return null;
+  return replay.fromFrame + state.replayIndex;
+}
+
+async function continueFromReplay() {
+  const replay = state.replay;
+  const frameIndex = replayFrameIndex();
+  if (!replay || !Number.isSafeInteger(frameIndex)) return;
+  const button = $('replay-branch');
+  button.disabled = true;
+  setBranchLink(null);
+  setMessage('replay-message', '正在从当前帧创建分支...', '');
+  try {
+    const data = await postJson(`/api/replays/${encodeURIComponent(replay.id)}/branch`, {
+      privateId: state.privateId,
+      frameIndex,
+    });
+    if (!data || typeof data.room !== 'string' || typeof data.url !== 'string') throw new Error('服务器没有返回分支房间');
+    const target = new URL(data.url, location.href).href;
+    setBranchLink(target);
+    try { sessionStorage.setItem('generals.branchRoom', data.room); } catch { /* storage unavailable */ }
+    setMessage('replay-message', '分支房间已创建，正在离开当前房间并前往；若浏览器未跳转，请点击“打开分支房间”。', 'ok');
+    state.pendingBranchUrl = target;
+    leaveCurrent();
+  } catch (error) {
+    button.disabled = false;
+    setBranchLink(null);
+    setMessage('replay-message', String(error.message ?? error), 'error');
+  }
+}
+
 async function loadReplay(id, returnTo, fromFrame = 0) {
   if (!id) return;
   invalidateEditor('replay');
@@ -1455,6 +1545,7 @@ async function loadReplay(id, returnTo, fromFrame = 0) {
     state.replay = data;
     state.replayReturn = returnTo;
     state.replayIndex = 0;
+    setBranchLink(null);
     showOnly('replay-panel');
     renderReplayFrame();
   } catch (error) {
@@ -1512,11 +1603,14 @@ function renderReplayFrame() {
     renderCell(state.replayCells[i], frame, i, replay.playerIndex, null, [], []);
   }
   const index = replay.fromFrame + state.replayIndex;
-  $('replay-status').textContent = `${replay.room} · 共 ${replay.totalFrames} 帧${replay.truncated ? ' · 记录截断' : ''}`;
+  const branchLabel = replay.branch ? ` · 分支自第 ${replay.branch.turn} 回合` : '';
+  $('replay-status').textContent = `${replay.room} · 共 ${replay.totalFrames} 帧${replay.truncated ? ' · 记录截断' : ''}${branchLabel}`;
   $('replay-turn').textContent = `第 ${frame.turn} 回合（${index + 1}/${replay.totalFrames}）`;
   $('replay-frame-input').max = replay.totalFrames; $('replay-frame-input').value = index + 1;
   $('replay-prev').disabled = index === 0;
   $('replay-next').disabled = index >= replay.totalFrames - 1;
+  $('replay-branch').disabled = false;
+  $('replay-branch-hint').textContent = `从此处继续将创建一个独立房间；当前选中第 ${frame.turn} 回合、第 ${index + 1}/${replay.totalFrames} 帧。`;
 }
 
 function buildBoardInto(board, width, height, existing) {
@@ -1543,6 +1637,7 @@ function buildBoardInto(board, width, height, existing) {
 function closeReplay() {
   state.replay = null;
   state.replayCells = null;
+  setBranchLink(null);
   if (state.replayReturn === 'archive') { void openHistory(); return; }
   showOnly('game-panel');
   $('result-panel').classList.remove('hidden');
@@ -1632,6 +1727,7 @@ $('replay-seek').addEventListener('click', () => {
   if (Number.isSafeInteger(index) && index >= 0 && index < (state.replay?.totalFrames ?? 0)) void loadReplay(state.replay.id, state.replayReturn, index);
 });
 $('replay-analysis').addEventListener('click', downloadAnalysis);
+$('replay-branch').addEventListener('click', continueFromReplay);
 $('history-button').addEventListener('click', openHistory);
 $('archive-close').addEventListener('click', () => showOnly(state.phase === 'join' ? 'join-panel' : state.phase === 'lobby' ? 'lobby-panel' : 'result-panel'));
 $('replay-close').addEventListener('click', closeReplay);
@@ -1682,15 +1778,28 @@ if (SPECTATOR) {
   void pollViewer();
 } else {
   void loadScenarioPresets();
+  let branchClaim = false;
+  let sessionRoom = null;
   try {
-    if (state.name && sessionStorage.getItem('generals.sessionRoom') === ROOM) {
-      state.phase = 'lobby';
-      state.resumeRequested = true;
-      state.reconnecting = true;
-      setConnection('正在恢复会话...');
-      connect(true);
-    }
+    sessionRoom = sessionStorage.getItem('generals.sessionRoom');
+    branchClaim = sessionStorage.getItem('generals.branchRoom') === ROOM;
+    if (branchClaim) sessionStorage.removeItem('generals.branchRoom');
   } catch { /* storage unavailable */ }
+  if (branchClaim) {
+    if (state.name) {
+      $('name-input').value = state.name;
+      join();
+    } else {
+      showJoin('分支房间已为你保留存活席位；输入显示名后继续。', 'ok');
+      $('name-input').focus();
+    }
+  } else if (state.name && sessionRoom === ROOM) {
+    state.phase = 'lobby';
+    state.resumeRequested = true;
+    state.reconnecting = true;
+    setConnection('正在恢复会话...');
+    connect(true);
+  }
 }
 
 async function pollViewer() {

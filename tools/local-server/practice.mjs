@@ -8,7 +8,7 @@ import { localOrigin, startCompanion } from './practice/companion.mjs';
 
 export function parsePracticeArgs(argv) {
   const options = { bots: ['city-half-1'], humanSeats: 1, room: 'practice', port: 3090, tickMs: 500, policyOptions: {} };
-  const integers = { '--human-seats': ['humanSeats', 0, 3], '--port': ['port', 0, 65535], '--tick-ms': ['tickMs', 100, 5000] };
+  const integers = { '--human-seats': ['humanSeats', 0, 31], '--port': ['port', 0, 65535], '--tick-ms': ['tickMs', 100, 5000] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--') continue;
@@ -66,9 +66,16 @@ export async function startPractice(options = {}) {
       const lobby = response.status === 404 ? null : await response.json();
       if (response.status !== 404 && !response.ok) throw new Error(lobby.error ?? `HTTP ${response.status}`);
       if (lobby && lobby.phase !== 'lobby') throw new Error('Room is already playing or ended; select a lobby room');
-      if (lobby && lobby.maxPlayers !== count) return;
-      if (humanSeats && (!lobby || lobby.players.filter(p => p.connected).length < humanSeats)) return;
-      if (lobby && lobby.players.length + bots.length > count) throw new Error('Not enough free seats for these companions');
+      const branchLive = Array.isArray(lobby?.branch?.liveSeats) ? lobby.branch.liveSeats.length : null;
+      const required = branchLive ?? lobby?.maxPlayers ?? count;
+      if (lobby && branchLive !== null && required !== count) {
+        throw new Error(`Branch room has ${required} live seats; start practice with ${required} total players`);
+      }
+      if (lobby && branchLive === null && lobby.maxPlayers !== count) return;
+      const connectedHumans = lobby ? lobby.players.filter((player) => player.connected && !player.dead).length : 0;
+      if (humanSeats && connectedHumans < humanSeats) return;
+      const occupied = branchLive === null ? (lobby?.players.length ?? 0) : connectedHumans;
+      if (occupied + bots.length > required) throw new Error('Not enough free live seats for these companions');
       launched = true;
       clearInterval(timer); timer = null;
       for (let i = 0; i < bots.length && !stopped; i++) {
@@ -83,7 +90,9 @@ export async function startPractice(options = {}) {
         companions.push(companion);
       }
       if (stopped) { await Promise.allSettled(companions.map(c => c.stop())); return; }
-      settling = true; resolveJoined(companions); emit({ kind: 'ready', room, bots });
+      settling = true; resolveJoined(companions);
+      emit({ kind: 'ready', room, bots, players: count,
+        ...(branchLive !== null ? { slotCount: lobby?.maxPlayers ?? count, liveSeats: lobby?.branch?.liveSeats ?? [] } : {}) });
     } catch (error) { fail(error); }
     finally { checking = false; }
   }

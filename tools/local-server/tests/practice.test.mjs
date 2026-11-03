@@ -264,6 +264,9 @@ test('listing companion profiles needs neither engine snapshots nor a Cortico ru
 test('unsupported modes, remote servers, invalid profiles and missing Python fail explicitly', async () => {
   assert.throws(() => localOrigin('https://generals.io/'), /loopback/);
   assert.throws(() => localOrigin('http://127.0.0.1:3090/path'), /loopback/);
+  assert.equal(parsePracticeArgs(['--bots', 'naive', '--human-seats', '4']).humanSeats, 4);
+  assert.equal(parsePracticeArgs(['--bots', 'naive', '--human-seats', '31']).humanSeats, 31);
+  assert.throws(() => parsePracticeArgs(['--bots', 'naive', '--human-seats', '32']), /human-seats|Invalid/);
   assert.throws(() => parsePracticeArgs(['--port', 'NaN']), /Invalid/);
   await assert.rejects(startPractice({ bots: ['unknown'] }), /Unknown profile/);
   await assert.rejects(startPractice({ bots: ['constructor'] }), /Unknown profile/);
