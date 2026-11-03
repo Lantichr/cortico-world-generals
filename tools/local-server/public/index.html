@@ -52,11 +52,8 @@
           <button id="clear-scenario" type="button">恢复随机地图</button>
           <span id="scenario-label" class="muted">随机地图</span>
         </div>
-        <label class="field">人数
-          <select id="players-select">
-            <option value="2">2 人</option>
-            <option value="4">4 人</option>
-          </select>
+        <label class="field">人数（2–32）
+          <input id="players-select" type="number" min="2" max="32" step="1" value="2">
         </label>
         <label class="field">特殊规则 <select id="mode-select"><option value="standard">标准</option><option value="city-state">City-State</option><option value="leapfrog">Leapfrog</option><option value="defection">Defection</option></select></label>
         <div class="field" id="terrain-settings">特殊地形（仅标准规则）

@@ -103,7 +103,7 @@ export function normalizeScenario(value) {
   if (typeof value.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value.id)) invalid('scenario id is invalid');
   if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 120) invalid('scenario title is invalid');
   const players = value.map?.generals?.length;
-  if (players !== 2 && players !== 4) invalid('scenario requires two or four generals');
+  if (!Number.isSafeInteger(players) || players < 2 || players > 32) invalid('scenario requires 2-32 generals');
   const map = normalizeMapSpec(value.map, players);
   if (map.mode !== 'standard') invalid('acceptance scenarios support standard mode only');
   const deadlineTurn = integer(value.deadlineTurn ?? 20, 1, MAX_DEADLINE_TURN, 'deadlineTurn');

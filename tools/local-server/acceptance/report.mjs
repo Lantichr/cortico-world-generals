@@ -13,7 +13,7 @@ export function buildComparison(results) {
     scenario: result.scenario.id, title: result.scenario.title, profile: result.profile.requested,
     resolvedProfile: result.profile.resolved, implementation: result.profile.implementation, options: result.profile.options,
     seat: result.seat, status: result.status, reason: result.reason, turns: result.turns,
-    deadlineTurn: result.scenario.deadlineTurn ?? null,
+    deadlineTurn: result.scenario.deadlineTurn ?? null, matchKind: result.scenario.matchKind ?? null,
     firstAchieved: result.firstAchieved, final: result.final, counters: result.counters,
     scenarioHash: result.frozen?.scenarioHash, scriptHash: result.scriptHash, error: result.error, writeError: result.writeError ?? null,
   })).sort((left, right) => left.scenario.localeCompare(right.scenario) || left.profile.localeCompare(right.profile));

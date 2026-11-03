@@ -9,7 +9,7 @@ export function normalizeScenario(value) {
   if (typeof value.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(value.id)) throw new Error('scenario id is invalid');
   if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 120) throw new Error('scenario title is invalid');
   const players = value.map?.generals?.length;
-  if (players !== 2 && players !== 4) throw new Error('scenario requires two or four generals');
+  if (!Number.isSafeInteger(players) || players < 2 || players > 32) throw new Error('scenario requires 2-32 generals');
   const map = normalizeMapSpec(value.map, players);
   return { version: 1, id: value.id, title: value.title.trim(), map };
 }

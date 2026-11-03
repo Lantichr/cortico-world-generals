@@ -87,8 +87,8 @@ test('a full and fully ready room starts once with per-player game_start and ini
   assert.equal(env.harness.server.state.rooms.get('room-1').phase, 'playing');
 });
 
-test('one player cannot start a room and disconnected lobby seats disappear', async (t) => {
-  const env = await withHarness(t);
+test('one player cannot start a room and disconnected lobby seats disappear at grace expiry', async (t) => {
+  const env = await withHarness(t, { reconnectGraceMs: 0 });
   const a = await env.connect('p0');
   await a.joinAndName('room-1', 'private-a', 'Alice');
   a.send('set_force_start', 'room-1', true);
@@ -99,7 +99,7 @@ test('one player cannot start a room and disconnected lobby seats disappear', as
   const joinedUpdate = await a.waitFor('queue_update');
   assert.equal(joinedUpdate.args[0].numPlayers, 2);
   await b.close();
-  const update = await a.waitFor('queue_update');
+  const update = await a.waitFor('queue_update', (event) => event.args[0].numPlayers === 1, 3000);
   assert.equal(update.args[0].numPlayers, 1);
   assert.deepEqual(update.args[0].usernames, ['Alice']);
   assert.deepEqual(update.args[0].numForce, [0]);

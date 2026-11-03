@@ -20,7 +20,7 @@ import {
 } from './protocol.mjs';
 import {
   Referee, buildFrame, buildGameStart, buildGameUpdate, createMapSpec, defaultMapFactory,
-  mapSizeForPlayers,
+  mapSizeForPlayers, matchKindForPlayers, MAX_ENGINE_PLAYERS, MIN_PLAYERS,
 } from './referee-adapter.mjs';
 
 const HOST = '127.0.0.1';
@@ -52,12 +52,14 @@ function normalizeOptions(options) {
   const tickMs = readInteger(options.tickMs, 500, 50, 10_000, 'tickMs');
   const port = readInteger(options.port, 3090, 0, 65_535, 'port');
   const defaultPlayers = options.defaultPlayers ?? 2;
-  if (![2, 4].includes(defaultPlayers)) throw new Error('defaultPlayers must be 2 or 4');
+  if (!Number.isSafeInteger(defaultPlayers) || defaultPlayers < MIN_PLAYERS || defaultPlayers > MAX_ENGINE_PLAYERS)
+    throw new Error(`defaultPlayers must be an integer from ${MIN_PLAYERS} to ${MAX_ENGINE_PLAYERS}`);
   if (options.host !== undefined && options.host !== HOST) throw new Error(`host must be ${HOST}`);
   return {
     host: HOST,
     port,
     defaultPlayers,
+    reconnectGraceMs: readInteger(options.reconnectGraceMs, 30_000, 0, 300_000, 'reconnectGraceMs'),
     tickMs,
     autoTick: options.autoTick !== false,
     replayDir: options.replayDir,
@@ -164,6 +166,7 @@ export function createLocalServer(options = {}) {
       reason: result.reason,
       censorReason: result.censorReason ?? null,
       turn: result.turn ?? null,
+      matchKind: room.matchKind ?? matchKindForPlayers(room.maxPlayers),
     };
   }
 
@@ -179,6 +182,8 @@ export function createLocalServer(options = {}) {
       roomNumber: room.lobbyIndex,
       phase: room.phase,
       maxPlayers: room.maxPlayers,
+      matchKind: room.matchKind ?? matchKindForPlayers(room.maxPlayers),
+      reconnectGraceMs: cfg.reconnectGraceMs,
       mode: room.mode,
       terrain: room.terrain,
       width: room.width,
@@ -221,6 +226,7 @@ export function createLocalServer(options = {}) {
         modifiers: modeModifiers(room.mode),
         localMode: room.mode,
         localTerrain: room.terrain,
+        matchKind: room.matchKind ?? matchKindForPlayers(room.maxPlayers),
         mountain_density: 0.3,
         public: false,
         players: room.maxPlayers,
@@ -292,6 +298,7 @@ export function createLocalServer(options = {}) {
       lobbyIndex: state.nextLobbyIndex++,
       lobbyRevision: 0,
       maxPlayers: cfg.defaultPlayers,
+      matchKind: matchKindForPlayers(cfg.defaultPlayers),
       mode: 'standard',
       terrain: [],
       width: mapSizeForPlayers(cfg.defaultPlayers),
@@ -311,6 +318,7 @@ export function createLocalServer(options = {}) {
 
   function deleteRoom(room) {
     clearRoomTimer(room);
+    clearReconnectTimers(room);
     state.rooms.delete(room.id);
   }
 
@@ -329,6 +337,7 @@ export function createLocalServer(options = {}) {
   }
 
   function removePlayer(room, player) {
+    clearReconnectTimer(player);
     const index = room.players.indexOf(player);
     if (index < 0) return;
     room.players.splice(index, 1);
@@ -342,6 +351,7 @@ export function createLocalServer(options = {}) {
 
   /** Ended rooms keep their seats so the recorded winner index stays stable until every player leaves. */
   function markLeftInEnded(room, player) {
+    clearReconnectTimer(player);
     player.socket = null;
     player.connected = false;
     player.privateId = null;
@@ -367,6 +377,8 @@ export function createLocalServer(options = {}) {
   function detachDuringGame(room, player) {
     const index = room.players.indexOf(player);
     if (index < 0) return;
+    clearReconnectTimer(player);
+    forgetIdentity(player.privateId);
     player.surrendered = true;
     player.connected = false;
     player.socket = null;
@@ -376,6 +388,111 @@ export function createLocalServer(options = {}) {
     writeJournal(room, { kind: 'command', action: 'surrender', playerIndex: index, status: 'queued' });
     if (room.players.every((entry) => !entry.socket)) abortGame(room, 'no_active_players');
     else broadcastControl(room);
+  }
+
+  function releaseIdentity(conn) {
+    if (!conn.identity) return;
+    const entry = state.identities.get(conn.identity);
+    if (entry && entry.socket === conn) entry.socket = null;
+    conn.identity = null;
+  }
+
+  function forgetIdentity(privateId) {
+    if (!privateId) return;
+    const entry = state.identities.get(privateId);
+    if (entry && !entry.socket) state.identities.delete(privateId);
+  }
+
+  function clearReconnectTimer(player) {
+    if (player?.reconnectTimer) {
+      clearTimeout(player.reconnectTimer);
+      player.reconnectTimer = null;
+    }
+  }
+
+  function clearReconnectTimers(room) {
+    for (const player of room.players) clearReconnectTimer(player);
+  }
+
+  function expireReconnect(room, player) {
+    if (player.socket) return;
+    clearReconnectTimer(player);
+    const privateId = player.privateId;
+    if (room.phase === 'lobby') removePlayer(room, player);
+    else if (room.phase === 'playing') detachDuringGame(room, player);
+    else if (room.phase === 'ended') markLeftInEnded(room, player);
+    forgetIdentity(privateId);
+  }
+
+  function scheduleReconnect(room, player) {
+    clearReconnectTimer(player);
+    if (!player.socket && cfg.reconnectGraceMs > 0) {
+      const timer = setTimeout(() => {
+        player.reconnectTimer = null;
+        if (!player.socket) expireReconnect(room, player);
+      }, cfg.reconnectGraceMs);
+      timer.unref?.();
+      player.reconnectTimer = timer;
+    } else if (!player.socket) {
+      queueMicrotask(() => { if (!player.socket) expireReconnect(room, player); });
+    }
+  }
+
+  function disconnectPlayer(room, player) {
+    if (player.socket) {
+      const conn = player.socket;
+      if (conn.roomId === room.id) conn.roomId = null;
+      releaseIdentity(conn);
+    }
+    player.socket = null;
+    player.connected = false;
+    player.ready = false;
+    player.queue = [];
+    player.displaySelected = null;
+    player.disconnectedAt = Date.now();
+    scheduleReconnect(room, player);
+    if (room.phase === 'lobby') broadcastLobby(room);
+    else if (room.phase === 'playing') broadcastControl(room);
+  }
+
+  function claimReconnect(conn, room, player, privateId) {
+    if (room.phase === 'playing' && room.game && !room.game.referee.alive[player.playerIndex]) {
+      sendGioError(conn, '该席位已淘汰，不能重连', { reason: 'reconnect_dead' });
+      unbindIdentity(conn);
+      return;
+    }
+    clearReconnectTimer(player);
+    player.socket = conn;
+    player.connected = true;
+    player.disconnectedAt = null;
+    player.queue = [];
+    player.displaySelected = null;
+    player.ready = false;
+    conn.roomId = room.id;
+    const identityEntry = state.identities.get(privateId);
+    if (identityEntry) identityEntry.roomId = room.id;
+    if (player.privateId === null) player.privateId = privateId;
+    sendJoined(conn, room, room.players.indexOf(player));
+    if (room.phase === 'lobby') {
+      broadcastLobby(room);
+      return;
+    }
+    if (room.phase !== 'playing' || !room.game) {
+      sendGioError(conn, '对局已结束，无法恢复', { reason: 'reconnect_unavailable' });
+      return;
+    }
+    sendEvent(conn, 'game_start', [buildGameStart({
+      playerIndex: player.playerIndex, players: room.players, mapSpec: room.game.mapSpec,
+      replayId: room.game.replayId, tickMs: room.tickMs, maxPlayers: room.maxPlayers,
+      matchKind: room.game.matchKind, reconnectGraceMs: cfg.reconnectGraceMs,
+      scenario: scenarioSummary(room.scenario),
+    })]);
+    const update = buildGameUpdate(room.game.referee, player.playerIndex, player.lastAccepted);
+    update.localOutcome = null;
+    sendEvent(conn, 'game_update', [update]);
+    sendEvent(conn, 'game_control', [controlState(room)]);
+    events.emit('reconnect', { room: room.id, playerIndex: player.playerIndex });
+    cfg.logger.info('player reconnected', { room: room.id, playerIndex: player.playerIndex });
   }
 
   function unbindIdentity(conn) {
@@ -391,9 +508,8 @@ export function createLocalServer(options = {}) {
     if (existing && existing.socket !== conn && existing.socket?.ws.readyState === WebSocket.OPEN) {
       return { ok: false, message: '该身份已在其他连接使用' };
     }
-    const entry = existing && existing.socket === conn
-      ? existing
-      : { socket: conn, username: existing?.username ?? '' };
+    const entry = existing ?? { socket: conn, username: '', roomId: null };
+    entry.socket = conn;
     state.identities.set(privateId, entry);
     conn.identity = privateId;
     return { ok: true, entry };
@@ -466,6 +582,7 @@ export function createLocalServer(options = {}) {
       mapSpec,
       referee,
       replayId,
+      matchKind: matchKindForPlayers(room.maxPlayers),
       surrenderSeats: new Set(),
       tickTimer: null,
       tickCount: 0,
@@ -506,6 +623,8 @@ export function createLocalServer(options = {}) {
       player.resultSent = false;
       player.surrendered = false;
       player.connected = true;
+      player.disconnectedAt = null;
+      clearReconnectTimer(player);
     });
     addReplay(game.replay);
     for (const player of players) {
@@ -517,6 +636,8 @@ export function createLocalServer(options = {}) {
         replayId,
         tickMs: room.tickMs,
         maxPlayers: room.maxPlayers,
+        matchKind: game.matchKind,
+        reconnectGraceMs: cfg.reconnectGraceMs,
         scenario: scenarioSummary(room.scenario),
       })]);
     }
@@ -681,6 +802,7 @@ export function createLocalServer(options = {}) {
     return { paused: room.game?.paused ?? false, tickMs: room.tickMs,
       archiveError: !!room.game?.archiveError,
       turn: room.game?.referee.turn ?? null, owner: Math.max(0, firstConnected(room)),
+      matchKind: room.matchKind ?? matchKindForPlayers(room.maxPlayers),
       gameId: room.game?.replayId ?? null };
   }
 
@@ -718,6 +840,7 @@ export function createLocalServer(options = {}) {
     if (!game || game.ended) return;
     game.ended = true;
     clearRoomTimer(room);
+    clearReconnectTimers(room);
     room.phase = 'ended';
     const result = {
       winner,
@@ -754,6 +877,7 @@ export function createLocalServer(options = {}) {
     if (!game || game.ended) return;
     game.ended = true;
     clearRoomTimer(room);
+    clearReconnectTimers(room);
     room.phase = 'ended';
     const result = {
       winner: null,
@@ -813,6 +937,11 @@ export function createLocalServer(options = {}) {
       }
       conn.roomId = null;
     }
+    const held = state.identities.get(privateId);
+    if (held?.roomId && held.roomId !== roomId && (!held.socket || held.socket.ws.readyState !== WebSocket.OPEN)) {
+      sendGioError(conn, '该身份仍在其他房间的重连宽限期内', { reason: 'reconnect_other_room' });
+      return;
+    }
     const bound = bindIdentity(conn, privateId);
     if (!bound.ok) {
       sendGioError(conn, bound.message);
@@ -827,11 +956,22 @@ export function createLocalServer(options = {}) {
       room = createRoom(roomId);
     }
     if (room.phase !== 'lobby') {
-      sendGioError(conn, room.phase === 'playing' ? '对局进行中，不能加入' : '对局已结束，请等待房间清空后重新加入');
+      const seated = room.players.find((player) => player.privateId === privateId);
+      if (seated && (!seated.socket || seated.socket.ws.readyState !== WebSocket.OPEN) && room.phase === 'playing') {
+        claimReconnect(conn, room, seated, privateId);
+        return;
+      }
+      sendGioError(conn, room.phase === 'playing' ? '对局进行中，不能加入' : '对局已结束，请等待房间清空后重新加入',
+        { reason: 'reconnect_expired' });
       return;
     }
-    if (room.players.some((player) => player.privateId === privateId)) {
-      sendGioError(conn, '该身份已在房间中');
+    const seated = room.players.find((player) => player.privateId === privateId);
+    if (seated) {
+      if (seated.socket && seated.socket.ws.readyState === WebSocket.OPEN) {
+        sendGioError(conn, '该身份已在房间中');
+        return;
+      }
+      claimReconnect(conn, room, seated, privateId);
       return;
     }
     if (room.players.length >= room.maxPlayers) {
@@ -855,9 +995,12 @@ export function createLocalServer(options = {}) {
       lastConsumed: 0,
       resultSent: false,
       surrendered: false,
+      disconnectedAt: null,
+      reconnectTimer: null,
     };
-    room.players.push(player);
     conn.roomId = room.id;
+    bound.entry.roomId = room.id;
+    room.players.push(player);
     broadcastLobby(room);
     events.emit('join', { room: room.id, players: room.players.length });
     cfg.logger.info('player joined', { room: room.id, players: room.players.length });
@@ -1076,11 +1219,10 @@ export function createLocalServer(options = {}) {
     for (const room of [...state.rooms.values()]) {
       const player = room.players.find((entry) => entry.socket === conn);
       if (!player) continue;
-      if (room.phase === 'lobby') removePlayer(room, player);
-      else if (room.phase === 'ended') markLeftInEnded(room, player);
-      else detachDuringGame(room, player);
+      if (room.phase === 'lobby' || room.phase === 'playing') disconnectPlayer(room, player);
+      else { markLeftInEnded(room, player); unbindIdentity(conn); }
     }
-    unbindIdentity(conn);
+    releaseIdentity(conn);
     state.sockets.delete(conn);
     events.emit('disconnect', { socketId: conn.id });
   }
@@ -1372,6 +1514,7 @@ export function createLocalServer(options = {}) {
         room.scenario = scenario;
         if (scenario) {
           room.maxPlayers = scenario.map.generals.length;
+          room.matchKind = matchKindForPlayers(room.maxPlayers);
           room.width = scenario.map.width; room.height = scenario.map.height;
           room.mode = scenario.map.mode;
           room.terrain = terrainKinds.filter(key => scenario.map[key]?.length);
@@ -1408,8 +1551,8 @@ export function createLocalServer(options = {}) {
           sendJson(response, 403, { error: '只有房主可以在大厅修改设置' });
           return;
         }
-        if (body.players !== undefined && body.players !== 2 && body.players !== 4) {
-          sendJson(response, 400, { error: 'players must be 2 or 4' });
+        if (body.players !== undefined && (!Number.isSafeInteger(body.players) || body.players < MIN_PLAYERS || body.players > MAX_ENGINE_PLAYERS)) {
+          sendJson(response, 400, { error: `players must be an integer from ${MIN_PLAYERS} to ${MAX_ENGINE_PLAYERS}` });
           return;
         }
         if (body.players !== undefined && body.players < room.players.length) {
@@ -1458,6 +1601,7 @@ export function createLocalServer(options = {}) {
         }
         room.mode = mode; room.terrain = [...terrain];
         if (body.players !== undefined) room.maxPlayers = body.players;
+        room.matchKind = matchKindForPlayers(room.maxPlayers);
         if (body.width === null && body.height === null) room.useDefaultMapSize = true;
         else if (body.width !== undefined || body.height !== undefined) room.useDefaultMapSize = false;
         if (room.useDefaultMapSize) {
@@ -1505,6 +1649,7 @@ export function createLocalServer(options = {}) {
           return;
         }
         clearRoomTimer(room);
+        clearReconnectTimers(room);
         room.players = room.players.filter((player) => player.socket?.ws.readyState === WebSocket.OPEN);
         if (room.players.length === 0) {
           deleteRoom(room);

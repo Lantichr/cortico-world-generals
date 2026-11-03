@@ -1,7 +1,7 @@
 /** Adapts the frozen standard Referee to the local server's room game. */
 
 import { Referee as StandardReferee } from './referee/referee.mjs';
-import { generateLocalMap } from './maps.mjs';
+import { generateLocalMap, generateMultiMap } from './maps.mjs';
 import { citiesDiff, frameFromObservation, isSafeInteger, mapDiff } from './protocol.mjs';
 import { RulesEngine, VisionMap, replayForRules, modeModifiers, ruleModes, terrainKinds } from './rules-engine.mjs';
 
@@ -39,13 +39,37 @@ export class Referee extends StandardReferee {
   }
 }
 
-export function mapSizeForPlayers(players) {
-  return players === 4 ? 17 : 15;
+export const MIN_PLAYERS = 2;
+// The official engine packs visibility and team membership into 1 << playerIndex; index 32 wraps.
+export const MAX_ENGINE_PLAYERS = 32;
+
+/** Pure game-type classifier: any safe integer >= 2; no engine/platform cap. */
+export function matchKindForPlayers(players) {
+  if (!Number.isSafeInteger(players) || players < MIN_PLAYERS)
+    throw new Error('players must be a safe integer >= 2');
+  return players === 2 ? 'duel' : 'ffa';
+}
+export function matchKindForFormat(format, players) {
+  const kind = matchKindForPlayers(players);
+  if (format !== kind) throw new Error(`format ${format} does not match ${kind}`);
+  return kind;
+}
+export function assertEnginePlayers(players) {
+  if (!Number.isSafeInteger(players) || players < MIN_PLAYERS || players > MAX_ENGINE_PLAYERS)
+    throw new Error(`engine supports ${MIN_PLAYERS}-${MAX_ENGINE_PLAYERS} seats (1 << playerIndex is 32-bit)`);
+  return players;
 }
 
-/** Deterministic paired or four-seat layouts with supported rule generation. */
-export function defaultMapFactory({ seed, players, width = mapSizeForPlayers(players), height = mapSizeForPlayers(players), mode = 'standard', terrain = [] }) {
-  return generateLocalMap(seed, width, height, players, mode, terrain);
+export function mapSizeForPlayers(players) {
+  if (players === 2) return 15;
+  if (players === 4) return 17;
+  return Math.min(64, Math.max(15, 2 * players + 7));
+}
+
+/** Deterministic paired or multi-seat layouts; 2/4 maps keep the frozen benchmark generator. */
+export function defaultMapFactory({ seed, players = 2, width = mapSizeForPlayers(players), height = mapSizeForPlayers(players), mode = 'standard', terrain = [] }) {
+  if (players === 2 || players === 4) return generateLocalMap(seed, width, height, players, mode, terrain);
+  return generateMultiMap(seed, width, height, players, mode, terrain);
 }
 
 function validIndex(value, size) {
@@ -54,6 +78,7 @@ function validIndex(value, size) {
 
 /** Rejects a malformed injected map before it reaches the referee. */
 export function normalizeMapSpec(value, players) {
+  assertEnginePlayers(players);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('map factory must return an object');
   const width = value.width, height = value.height;
   if (!isSafeInteger(width, 2, 64) || !isSafeInteger(height, 2, 64)) throw new Error('map width and height must be integers from 2 to 64');
@@ -112,7 +137,7 @@ export function createMapSpec(mapFactory, { seed, players, width = mapSizeForPla
   return normalizeMapSpec(mapFactory({ seed, players, width, height, size: width, mode, terrain }), players);
 }
 
-export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs, maxPlayers, scenario = null }) {
+export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs, maxPlayers, matchKind = null, reconnectGraceMs = null, scenario = null }) {
   const width = mapSpec.width, height = mapSpec.height;
   return {
     playerIndex,
@@ -131,10 +156,12 @@ export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs
       height,
       game_speed: tickMs / 1000,
       modifiers: modeModifiers(mapSpec.mode),
+      matchKind: matchKind ?? matchKindForPlayers(maxPlayers),
       mountain_density: 0.3,
       public: false,
       players: maxPlayers,
       tickMs,
+      ...(reconnectGraceMs === null ? {} : { reconnectGraceMs }),
       localScenario: scenario,
     },
   };
@@ -148,6 +175,7 @@ export function buildGameUpdate(referee, playerIndex, attackIndex) {
     cities_diff: citiesDiff(observation.cities),
     generals: observation.generals,
     scores: observation.scores.map((score) => ({ ...score })),
+    matchKind: matchKindForPlayers(referee.playerCount),
     attackIndex,
     ...Object.fromEntries(['swamps', 'deserts', 'lookouts', 'observatories', 'modifiers']
       .filter(key => observation[key] !== undefined).map(key => [key, [...observation[key]]])),

@@ -88,3 +88,74 @@ export function generateLocalMap(seed, width, height, players, mode = 'standard'
   }
   return map;
 }
+
+/** Deterministic non-benchmark layouts for player counts outside the frozen 2/4 generator. */
+export function generateMultiMap(seed, width, height, players, mode = 'standard', terrain = []) {
+  if (!Number.isSafeInteger(players) || players < 2) throw new Error('players must be an integer >= 2');
+  const size = width * height, random = rng(seed);
+  const candidates = Array.from({ length: size }, (_, index) => index);
+  for (let index = candidates.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    [candidates[index], candidates[other]] = [candidates[other], candidates[index]];
+  }
+  const generals = [];
+  for (const index of candidates) {
+    if (generals.length >= players) break;
+    const x = index % width, y = Math.floor(index / width);
+    if (generals.some((tile) => Math.abs(tile % width - x) + Math.abs(Math.floor(tile / width) - y) < 2)) continue;
+    generals.push(index);
+  }
+  if (generals.length !== players) throw new Error(`map ${width}x${height} cannot place ${players} generals`);
+  const protectedTiles = new Set();
+  for (const general of generals) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const x = general % width + dx, y = Math.floor(general / width) + dy;
+    if (x >= 0 && x < width && y >= 0 && y < height) protectedTiles.add(y * width + x);
+  }
+  const adjacent = (index) => [index % width ? index - 1 : -1, index % width < width - 1 ? index + 1 : -1,
+    index >= width ? index - width : -1, index < size - width ? index + width : -1].filter((tile) => tile >= 0);
+  const connected = (mountains) => {
+    const seen = new Set([generals[0]]), queue = [generals[0]];
+    for (const tile of queue) for (const next of adjacent(tile))
+      if (!mountains.has(next) && !seen.has(next)) { seen.add(next); queue.push(next); }
+    return seen.size === size - mountains.size;
+  };
+  const mountains = new Set();
+  for (const index of candidates) {
+    if (protectedTiles.has(index) || random() >= 0.1) continue;
+    mountains.add(index);
+    if (!connected(mountains)) mountains.delete(index);
+  }
+  const cities = [];
+  for (const index of candidates) {
+    if (cities.length >= Math.max(2, Math.ceil(players / 2))) break;
+    if (protectedTiles.has(index) || mountains.has(index)) continue;
+    cities.push({ index, armies: 30 + Math.floor(random() * 21) });
+  }
+  const used = new Set([...generals, ...mountains, ...cities.map((city) => city.index)]);
+  const lookouts = [], observatories = [], swamps = [], deserts = [];
+  const pick = (target, count) => {
+    for (const index of candidates) {
+      if (target.length >= count) break;
+      if (used.has(index) || protectedTiles.has(index)) continue;
+      target.push(index); used.add(index);
+    }
+  };
+  if (mode === 'city-state') {
+    for (const general of generals) {
+      const free = adjacent(general).find((index) => !used.has(index));
+      if (free === undefined) throw new Error('city-state requires an adjacent free tile for every general');
+      cities.push({ index: free, armies: -1 }); used.add(free);
+    }
+  }
+  if (mode === 'standard') {
+    pick(lookouts, terrain.includes('lookouts') ? players : 0);
+    pick(observatories, terrain.includes('observatories') ? players : 0);
+    pick(swamps, terrain.includes('swamps') ? players : 0);
+    pick(deserts, terrain.includes('deserts') ? players : 0);
+  }
+  return { id: `local-${players}p-${width}x${height}-${seed}-${mode}`, seed, width, height,
+    generals: generals.sort((left, right) => left - right), mountains: [...mountains].sort((left, right) => left - right),
+    cities: cities.sort((left, right) => left.index - right.index), mode,
+    ...(lookouts.length ? { lookouts } : {}), ...(observatories.length ? { observatories } : {}),
+    ...(swamps.length ? { swamps } : {}), ...(deserts.length ? { deserts } : {}) };
+}

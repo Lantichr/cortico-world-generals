@@ -1,7 +1,7 @@
 /** Runs one bounded scenario through the real Referee, the selected policy and fixed opponent scripts. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { Referee } from '../referee-adapter.mjs';
+import { Referee, matchKindForPlayers } from '../referee-adapter.mjs';
 import { createPolicy } from '../practice/profiles.mjs';
 import { sourceVersion } from '../replay-store.mjs';
 import { engineSha256 } from '../referee/referee.mjs';
@@ -70,7 +70,8 @@ function watchIndices(scenario) {
 function frozenScenario(scenario) {
   return {
     scenario: { id: scenario.id, title: scenario.title, hash: scenarioHash(scenario), deadlineTurn: scenario.deadlineTurn,
-      players: scenario.map.generals.length, width: scenario.map.width, height: scenario.map.height },
+      players: scenario.map.generals.length, matchKind: matchKindForPlayers(scenario.map.generals.length),
+      width: scenario.map.width, height: scenario.map.height },
     scriptHash: scriptHash(scenario),
     definition: scenario,
   };
@@ -117,6 +118,7 @@ export async function runScenario(scenarioInput, options = {}) {
     }
     const init = { gameId: scenario.id, playerCount: scenario.map.generals.length, playerIndex: seat,
       width: scenario.map.width, height: scenario.map.height, mode: 'standard', modifiers: [],
+      matchKind: matchKindForPlayers(scenario.map.generals.length),
       lookouts: [], observatories: [], swamps: [], deserts: [], teams: scenario.map.generals.map((_, index) => index),
       seed: scenario.map.seed ?? 0 };
     try {

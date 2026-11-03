@@ -66,8 +66,11 @@ export async function createPolicy(profile, init, options = {}) {
   const requestedProfile = profile;
   profile = resolveProfile(profile);
   assertSupported(profile, init);
-  if (![2, 4].includes(init.playerCount) || !Number.isSafeInteger(init.playerIndex) || init.playerIndex < 0 || init.playerIndex >= init.playerCount)
-    throw new Error('Expected two or four seats and a valid player index');
+  if (!Number.isSafeInteger(init.playerCount) || init.playerCount < 2
+    || !Number.isSafeInteger(init.playerIndex) || init.playerIndex < 0 || init.playerIndex >= init.playerCount)
+    throw new Error('Expected at least two seats and a valid player index');
+  if (init.matchKind !== undefined && init.matchKind !== (init.playerCount === 2 ? 'duel' : 'ffa'))
+    throw new Error('matchKind does not match player count');
   const config = { decisionBudgetMs: 50, maxSearchNodes: 4000, pythonExecutable: 'python', pythonTimeoutMs: 5000, ...options };
   if (!Number.isFinite(config.decisionBudgetMs) || config.decisionBudgetMs < 1 || config.decisionBudgetMs > 200
     || !Number.isSafeInteger(config.maxSearchNodes) || config.maxSearchNodes < 1 || config.maxSearchNodes > 100000

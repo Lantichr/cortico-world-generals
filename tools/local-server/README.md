@@ -4,7 +4,7 @@ Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`)
 
 只绑定 `127.0.0.1` 的 HTTP + Engine.IO 4 / Socket.IO 默认命名空间服务。规则结算由
 `referee/` 加载固定哈希的回放引擎；标准模式使用官方 31.4.3，
-特殊规则加载 `rules-engine.mjs` 固定哈希的官方 31.4.5 引擎与视野代码。支持 1v1 与四人 FFA、
+特殊规则加载 `rules-engine.mjs` 固定哈希的官方 31.4.5 引擎与视野代码。支持 2–32 席 duel/FFA、
 动作队列、attackIndex、每人独立雾视野、回放和重开。
 
 ## 启动
@@ -43,6 +43,10 @@ node cli.mjs --port 3090 --tick-ms 500 --replay-dir ./data/replays
 
 `--port 0` 自动分配端口，启动日志会打印实际地址。`Ctrl+C` 停止；程序化调用使用
 `await server.stop()`，会清理该服务创建的房间定时器、WebSocket 和 HTTP 端口。
+
+断线重连：`--reconnect-grace-ms <n>`（程序化参数 `reconnectGraceMs`，默认 `30000`）内网络断开保留身份、席位和王城，游戏继续；该席位的动作队列和旧 `attackIndex` 待发全部丢弃，宽限期满才按既有投降规则结算，显式 `leave_game`/`cancel`/投降仍立即生效。同一 privateId 重连认领原 seat，补发 `game_start`、当前 `game_update`、`game_control`，不重开棋局或改比分；活连接重复身份仍拒绝。identity 不进入公开响应或日志。大厅断线同样保留席位并清除 ready，宽限期满移除。页面自动有限退避重连，先恢复快照再启用操作，清除旧待发队列；刷新可通过同 localStorage/sessionStorage 身份恢复。陪练同样自动重连，只用一个策略 worker，旧 inflight 响应用 generation 丢弃。运行中服务器进程重启后的恢复不在本版范围。
+
+人数：大厅人数支持 2–32；2 人为 `duel`，3 人及以上为 `ffa`，团队模式明确不支持。FFA 分类器只要求安全整数 >=2，`practice`/`createPolicy` 不设 32 人策略上限；服务器/引擎因 `1 << playerIndex` 的 32 位位掩码在 32 席处拒绝，超过 32 会返回明确平台错误，不把平台上限称为 FFA 策略限制。2/4 标准地图继续使用冻结生成器，其他人数使用确定性地图生成器，默认边长按人数增长；固定场景、RPC、赛事和界面使用同一个 `matchKind`。
 
 ## 独立陪练
 
@@ -88,7 +92,7 @@ pnpm start:practice --server http://127.0.0.1:3090/ --bots medium --room 1asu
 pnpm start:practice --python /path/to/python
 ```
 
-`--human-seats` 默认 1，真人席位与陪练数量之和必须为 2 或 4；可重复同一策略名。
+`--human-seats` 默认 1，真人席位与陪练数量之和必须为 2–32；可重复同一策略名。
 `--port` 默认 3090，`--tick-ms` 默认 500，`--log-dir` 默认独立的 `data/practice/<id>/`。
 3090 已有服务时使用 `--server`，或指定其他端口；命令不会接管或停止已有服务。
 连接已有服务器不需要本机引擎缓存。
@@ -135,7 +139,8 @@ import { createLocalServer, startLocalServer, stopLocalServer } from './server.m
 const server = createLocalServer({
   port: 0,              // 默认 3090
   tickMs: 500,          // 房间默认；100-5000 可在大厅配置
-  defaultPlayers: 2,    // 新建大厅默认人数，2 或 4
+  defaultPlayers: 2,    // 新建大厅默认人数，2-32
+  reconnectGraceMs: 30000, // 网络断开后保留席位的宽限期；0 表示立即按旧语义处理
   autoTick: false,      // 测试用；生产默认 true
   replayDir: './data/replays', // 程序化调用省略时仅保留内存回放；CLI 默认启用磁盘记录
   mapFactory: ({ seed, players, width, height }) => spec, // 测试注入
@@ -153,7 +158,7 @@ await server.stop();
 
 ## 房间与网页
 
-- `/games/<room>`：加入、显示名、准备/撤销、2/4 人、种子、tickMs、名单、己方雾棋盘、白框、
+- `/games/<room>`：加入、显示名、准备/撤销、2–32 人、种子、tickMs、名单、己方雾棋盘、白框、
   方向键/WASD、半兵、点击相邻移动、路线提交、待处理箭头、清队列、离开、结束与重开。
 - 棋盘使用固定正方格，支持缩放和适应窗口。快速输入接在待处理路线末端，最多排队 64 步；
   已知山地拒绝后白框不前移。未占领后续路线所需的兵源时，会请求清空剩余队列并提示。
@@ -183,7 +188,7 @@ await server.stop();
 `initialTiles` 为 `{ index, owner, armies }[]`，`owner` 为 0 起始的玩家编号。禁止把山地设为玩家土地、
 改动王城归属或重复指定初始格。导入上限 512 KiB。初始兵力在创建裁判后设置，后续全部规则由同一官方引擎结算。
 
-`index = 行号 * width + 列号`，行列从 0 开始。固定场景宽高各为 2–64，必须包含 2 或 4 个王城；
+`index = 行号 * width + 列号`，行列从 0 开始。固定场景宽高各为 2–64，必须包含 2–32 个王城；
 玩家初始兵力为 0–1,000,000，中立城市守军为 0–10,000。初始格只支持玩家归属，普通中立格不能指定散兵。
 场景从新对局开始，不恢复历史回合、历史视野、动作队列或 S1/S2 内部状态，也不指定对手后续行为。
 
@@ -283,10 +288,9 @@ node tournament.mjs freeze tournament.example.json
 node tournament.mjs run ./runs/local-test
 ```
 
-配置见 `tournament.example.json`，示例包含 city-half-1、naive、easy、medium、hard 五种策略，生成两两 1v1 与四人组合 FFA。FFA 需要至少四个不同 id；
-同一后端可用不同 id 注册为独立席位，此时必须明确标为自对弈。rosterFile 沿用已有赛事的数组格式，每项含 id、command、modes，可另设 cwd、version、init。
+配置见 `tournament.example.json`，示例包含 city-half-1、naive、easy、medium、hard 五种策略，生成两两 1v1 与四人组合 FFA。FFA 需要至少三个不同 id，显式 schedule 可为 3–32 人；同一后端可用不同 id 注册为独立席位，此时必须明确标为自对弈。rosterFile 沿用已有赛事的数组格式，每项含 id、command、modes，可另设 cwd、version、init。
 init 原样传给适配器；是否应用搜索预算由适配器决定。结果分别记录声明配置和适配器返回的 options，不能仅凭配置判定预算已生效。
-默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。
+默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。显式 schedule 的 FFA 可为 3–32 人。
 scheduleFile 可指定固定场景赛程，条目使用原有 id、format、seed、players、map 格式。
 
 freeze 生成不可覆盖的 manifest，记录政策、赛程、种子、座位、命令、版本、预算、服务与裁判哈希、命令直接引用文件和 sourceDirs 的哈希。
@@ -376,7 +380,7 @@ node --import tsx --no-warnings --test --test-isolation=none --test-timeout=6000
 ## 边界
 
 - 仅 WebSocket 传输；不实现 Engine.IO polling。
-- 仅支持上述规则组合和 2/4 人、无队伍；生成地图长宽各为 8–64 格。
+- 仅支持上述规则组合和 2–32 人、无队伍；引擎位宽平台上限为 32；生成地图长宽各为 8–64 格。
 - 不连接正式站、不启动真实 bot、不调用 LLM。
 - 官方回放引擎需要单独准备的固定快照；第三方服务若移除旧版本，需从已有存档导入。
 - World 连接配置为 `serverUrl: "ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket"`，加入的 room 与网页 `/games/<room>` 一致。

@@ -11,6 +11,7 @@ import { modeModifiers, terrainKinds } from './rules-engine.mjs';
 import { RpcClient } from './referee/rpc-client.mjs';
 import { makeSchedule } from './referee/schedule.mjs';
 import { buildSummary, report } from './referee/standings.mjs';
+import { matchKindForFormat, matchKindForPlayers, MAX_ENGINE_PLAYERS, MIN_PLAYERS } from './referee-adapter.mjs';
 
 const hash = (value) => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
 const toolDir = fileURLToPath(new URL('./', import.meta.url));
@@ -61,14 +62,15 @@ async function enqueue(client, base, room, seat, move, attackIndex) {
 export async function playServerGame(spec, roster, outputDir, options = {}) {
   if (!safeId.test(spec.id)) throw new Error('invalid game id');
   const count = spec.players.length;
-  if (![2, 4].includes(count) || new Set(spec.players).size !== count) throw new Error('games require two or four distinct roster entries');
+  if (count < MIN_PLAYERS || count > MAX_ENGINE_PLAYERS || new Set(spec.players).size !== count) throw new Error(`games require ${MIN_PLAYERS}-${MAX_ENGINE_PLAYERS} distinct roster entries`);
   const map = normalizeMapSpec(spec.map, count), policy = checkedPolicy(options.policy);
-  if (spec.format !== (count === 2 ? 'duel' : 'ffa')) throw new Error('format does not match seat count');
+  if (spec.format !== matchKindForPlayers(count)) throw new Error('format does not match seat count');
+  const matchKind = matchKindForFormat(spec.format, count);
   fs.mkdirSync(outputDir, { recursive: true });
   const clients = [], rpcs = [], identities = spec.players.map(() => randomUUID()), surrendered = new Set();
   const stats = spec.players.map(() => ({ steps: 0, pass: 0, late: 0, wallMs: 0, maxWallMs: 0, computeMs: 0, invalid: 0, rejected: 0,
     engineInvalid: 0, contested: 0, moves: 0, surrenders: 0, wallSamplesMs: [], computeSamplesMs: [], latencySamplesTruncated: false }));
-  const result = { id: spec.id, format: spec.format, mapId: spec.map.id, mapSeed: spec.map.seed ?? spec.seed, mode: map.mode,
+  const result = { id: spec.id, format: spec.format, matchKind, mapId: spec.map.id, mapSeed: spec.map.seed ?? spec.seed, mode: map.mode,
     players: spec.players, valid: false, winner: null, censor: null, eliminatedAt: spec.players.map(() => null), stats,
     startupMs: [], profiles: [], reportedOptions: [], implementations: [],
     budgets: spec.players.map((id) => roster.find((entry) => entry.id === id)?.init ?? {}),
@@ -95,6 +97,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
         path.join(outputDir, `${spec.id}-${seat}.stderr.log`));
       rpcs.push(rpc);
       const init = await rpc.request({ ...(entry.init ?? {}), kind: 'init', gameId: spec.id, playerIndex: seat, playerCount: count,
+        matchKind,
         modifiers: modeModifiers(map.mode), ...Object.fromEntries(terrainKinds.map(key => [key, map[key] ?? []])),
         width: map.width, height: map.height, mode: map.mode, seed: spec.seed + seat * 7919 }, policy.initWatchdogMs);
       if (init.response.ready !== true) throw new Error(`adapter not ready: ${entry.id}`);
@@ -120,7 +123,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
       for (let seat = 0; seat < count; seat++) {
         const alive = !surrendered.has(seat) && !observations[seat].scores.find((score) => score.i === seat)?.dead;
         if (!alive) { raw.push(null); moves.push(null); timings.push(null); admissions.push(null); continue; }
-        const observation = { ...observations[seat], playerIndex: seat, playerCount: count,
+        const observation = { ...observations[seat], playerIndex: seat, playerCount: count, matchKind,
           teams: Array.from({ length: count }, (_, i) => i) };
         const { response, wallMs } = await rpcs[seat].request({ kind: 'step', turn, observation }, policy.hardWatchdogMs);
         if (!Object.hasOwn(response, 'move') || (response.surrender !== undefined && typeof response.surrender !== 'boolean')) throw new Error('invalid adapter response');
@@ -233,8 +236,8 @@ export function freezeTournament(config, configDir) {
   const schedule = original.filter((spec) => format === 'all' || spec.format === format).map((spec, index) => {
     const count = spec.players.length;
     normalizeMapSpec(spec.map, count);
-    if (![2, 4].includes(count) || new Set(spec.players).size !== count || spec.players.some((id) => !roster.some((entry) => entry.id === id))
-      || spec.format !== (count === 2 ? 'duel' : 'ffa') || !Number.isSafeInteger(spec.seed)) throw new Error('invalid schedule');
+    if (count < MIN_PLAYERS || count > MAX_ENGINE_PLAYERS || new Set(spec.players).size !== count || spec.players.some((id) => !roster.some((entry) => entry.id === id))
+      || spec.format !== matchKindForPlayers(count) || !Number.isSafeInteger(spec.seed)) throw new Error('invalid schedule');
     return { ...spec, sourceId: spec.id, id: `g${String(index + 1).padStart(4, '0')}-${hash(spec).slice(0, 12)}` };
   });
   if (!schedule.length) throw new Error('empty schedule');

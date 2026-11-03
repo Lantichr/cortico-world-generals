@@ -23,6 +23,27 @@ function visible(window, id) {
   return !window.document.getElementById(id).classList.contains('hidden');
 }
 
+test('players beyond the fixed palette get distinct stable colors and keep their numbers', async (t) => {
+  const harness = await launch();
+  t.after(() => harness.stop());
+  const html = await fetch(`${harness.address.url}games/ui-colors`).then((response) => response.text());
+  const app = await fetch(`${harness.address.url}public/app.js`).then((response) => response.text());
+  const dom = new JSDOM(html, { url: `${harness.address.url}games/ui-colors`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  Object.defineProperty(window, 'crypto', { value: webcrypto, configurable: true });
+  window.WebSocket = WebSocket;
+  window.fetch = (input, init) => fetch(new URL(input, window.location.href), init);
+  window.eval(app);
+  const zero = window.eval('playerColor(0)');
+  const sixteen = window.eval('playerColor(16)');
+  const seventeen = window.eval('playerColor(17)');
+  assert.notEqual(sixteen, zero);
+  assert.notEqual(seventeen, sixteen);
+  assert.match(sixteen, /^hsl\(/);
+  assert.match(seventeen, /^hsl\(/);
+  window.close();
+});
+
 test('the real page script drives join, ready, selection, half, queue and leave over a real socket', async (t) => {
   const map = { width: 7, height: 5, generals: [8, 26], mountains: [17], cities: [], mode: 'standard' };
   const harness = await launch({ mapFactory: () => map });
@@ -107,7 +128,7 @@ test('the real page script drives join, ready, selection, half, queue and leave 
   assert.deepEqual(errors, []);
 });
 
-async function pageGame(t, { cities = [{ index: 0, armies: 99 }], mountains = [16], useGeneratedMap = false, configure, ...options } = {}) {
+async function pageGame(t, { cities = [{ index: 0, armies: 99 }], mountains = [16], useGeneratedMap = false, configure, controlled = false, ...options } = {}) {
   const map = { width: 7, height: 5, generals: [8, 26], mountains, cities, mode: 'standard' };
   const harness = await launch({ mapFactory: useGeneratedMap ? undefined : () => map, ...options });
   const companion = await harness.connect('companion');
@@ -116,7 +137,20 @@ async function pageGame(t, { cities = [{ index: 0, armies: 99 }], mountains = [1
   const dom = new JSDOM(html, { url: `${harness.address.url}games/keys`, runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   const sockets = [];
-  window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); sockets.push(this); } };
+  const barrier = { hold: false, queued: [] };
+  window.WebSocket = class extends WebSocket {
+    constructor(...args) { super(...args); this.index = sockets.length; sockets.push(this); }
+    addEventListener(type, listener, options) {
+      if (controlled && type === 'message' && this.index > 0) {
+        return super.addEventListener(type, (event) => {
+          if (barrier.hold && String(event.data).startsWith('42["game_update"')) {
+            barrier.queued.push(() => listener.call(this, event));
+          } else listener.call(this, event);
+        }, options);
+      }
+      return super.addEventListener(type, listener, options);
+    }
+  };
   window.fetch = (input, init) => fetch(new URL(input, window.location.href), init);
   window.eval(app);
   t.after(async () => {
@@ -143,8 +177,76 @@ async function pageGame(t, { cities = [{ index: 0, armies: 99 }], mountains = [1
     const turn = room.game.referee.turn;
     await waitFor(() => $('turn-label').textContent.includes(`第 ${turn} 回合`), 'tick update');
   }
-  return { harness, window, $, key, tile, room, advance };
+  return { harness, window, $, key, tile, room, advance, sockets, barrier };
 }
+
+for (const paused of [false, true]) test(`a real ws drop restores a ${paused ? 'paused' : 'running'} high-turn snapshot and accepts a new move`, async (t) => {
+  const { harness, window: page, $, tile, room, advance, sockets, barrier } = await pageGame(t, { controlled: true });
+  await advance(20);
+  if (paused) {
+    $('pause-game').click();
+    await waitFor(() => $('clock-status').textContent.includes('已暂停'), 'paused');
+  }
+  const turn = room.game.referee.turn;
+  tile(8).click();
+  tile(9).click();
+  await waitFor(() => room.players[0].queue.length === 1, 'queued before drop');
+  barrier.hold = true;
+  sockets[0].terminate();
+  await waitFor(() => sockets.length === 2, 'second real socket');
+  await waitFor(() => room.players[0].connected && room.players[0].socket, 'server join');
+  await waitFor(() => barrier.queued.length > 0, 'game_update cached');
+  await waitFor(() => $('queue-count').textContent.includes('待处理 0'), 'local queue cleared');
+  tile(8).click();
+  tile(9).click();
+  assert.equal(room.players[0].queue.length, 0, 'input before snapshot does not reach server');
+  barrier.hold = false;
+  barrier.queued.splice(0).forEach((deliver) => deliver());
+  await waitFor(() => $('turn-label').textContent.includes(`第 ${turn} 回合`), 'high turn');
+  if (paused) assert.equal($('clock-status').textContent.includes('已暂停'), true, 'paused restored');
+  const before = room.players[0].lastAccepted;
+  tile(8).click();
+  tile(9).click();
+  await waitFor(() => room.players[0].lastAccepted > before, 'new move accepted');
+  if (paused) $('step-game').click();
+  else harness.server.tick();
+  await waitFor(() => room.players[0].lastConsumed > before, 'new move settled');
+
+  const latestTurn = room.game.referee.turn;
+  const html = await fetch(`${harness.address.url}games/keys`).then((response) => response.text());
+  const app = await fetch(`${harness.address.url}public/app.js`).then((response) => response.text());
+  const storage = { id: page.localStorage.getItem('generals.local.privateId'), name: page.localStorage.getItem('generals.local.name') };
+  sockets.at(-1).terminate();
+  await waitFor(() => !room.players[0].connected, 'old page disconnected');
+  page.close();
+  const fresh = new JSDOM(html, { url: `${harness.address.url}games/keys`, runScripts: 'outside-only', pretendToBeVisual: true });
+  const freshSockets = [], freshErrors = [];
+  Object.defineProperty(fresh.window, 'crypto', { value: webcrypto, configurable: true });
+  fresh.window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); freshSockets.push(this); } };
+  fresh.window.fetch = (input, init) => fetch(new URL(input, fresh.window.location.href), init);
+  fresh.window.addEventListener('error', (event) => freshErrors.push(String(event.message)));
+  fresh.window.addEventListener('unhandledrejection', (event) => freshErrors.push(String(event.reason)));
+  fresh.window.localStorage.setItem('generals.local.privateId', storage.id);
+  fresh.window.localStorage.setItem('generals.local.name', storage.name);
+  fresh.window.sessionStorage.setItem('generals.sessionRoom', 'keys');
+  fresh.window.eval(app);
+  await waitFor(() => fresh.window.document.getElementById('turn-label').textContent.includes(`第 ${latestTurn} 回合`), 'refresh restores latest turn');
+  assert.deepEqual(freshErrors, []);
+  fresh.window.close();
+});
+
+test('active leave cancels reconnect backoff without racing a terminate click', async (t) => {
+  const { harness, window, $, room, sockets } = await pageGame(t, { controlled: true });
+  await waitFor(() => room.players[0].connected, 'initial seat');
+  sockets[0].terminate();
+  await waitFor(() => sockets.length === 2, 'reconnect attempted');
+  await waitFor(() => room.players[0].connected, 'reconnected before leave');
+  $('leave-game').click();
+  await waitFor(() => visible(window, 'join-panel'), 'active leave');
+  const count = sockets.length;
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(sockets.length, count, 'active leave cancels further retry');
+});
 
 test('rapid keys queue connected future moves into fog, preserve the cursor at mountains and settle one step per tick', async (t) => {
   const { $, key, tile, room, advance } = await pageGame(t);

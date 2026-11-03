@@ -22,12 +22,18 @@ const state = {
   connecting: false,
   pendingJoin: false,
   awaitingUsername: false,
+  reconnecting: false,
+  reconnectAttempt: 0,
+  reconnectTimer: null,
+  resumeRequested: false,
+  restoring: false,
   usernamePurpose: null,
   pendingName: null,
   usernameTimer: null,
   leaving: false,
   leaveTimer: null,
   myIndex: null,
+  matchKind: null,
   ownerIndex: 0,
   roomNumber: null,
   lobby: null,
@@ -138,10 +144,13 @@ function send(name, ...args) {
   return true;
 }
 
-function connect() {
+function connect(reconnect = false) {
   if (state.socket) return;
   state.connecting = true;
-  setConnection('连接中...');
+  if (reconnect) {
+    state.reconnecting = true;
+    setConnection('正在恢复连接...');
+  } else setConnection('连接中...');
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${protocol}//${location.host}/socket.io/?EIO=4&transport=websocket`);
   state.socket = socket;
@@ -154,22 +163,46 @@ function connect() {
     }
   });
   socket.addEventListener('close', () => {
+    if (state.socket !== socket) return;
     const was = state.phase;
     state.socket = null;
     state.ready = false;
     state.connecting = false;
     state.awaitingUsername = false;
-    state.myIndex = null;
-    setConnection('已断开', 'error');
     if (state.leaving) {
+      state.myIndex = null;
+      setConnection('已断开', 'error');
       finishLeave('已离开对局，可以重新加入。');
       return;
     }
-    if (was === 'playing') showJoin('连接已断开，本局按离开处理。请重新加入。', 'error');
-    else if (was === 'lobby' || was === 'joining') showJoin('连接已断开。请重新加入。', 'error');
+    if (was === 'playing' || was === 'lobby') {
+      state.pending = [];
+      state.path = [];
+      state.selected = null;
+      state.reconnecting = true;
+      if (state.phase === 'playing') renderAll();
+      setConnection('连接断开，正在恢复...', 'error');
+      scheduleReconnect();
+      return;
+    }
+    state.myIndex = null;
+    setConnection('已断开', 'error');
+    if (was === 'joining') showJoin('连接已断开。请重新加入。', 'error');
     else if (was === 'ended') showJoin('连接已断开。请重新加入。', 'error');
   });
   socket.addEventListener('error', () => setConnection('连接失败', 'error'));
+}
+
+function scheduleReconnect() {
+  if (state.reconnectTimer || state.leaving) return;
+  const attempt = state.reconnectAttempt++;
+  const delay = Math.min(5000, 300 * 2 ** Math.min(attempt, 5)) + Math.floor(Math.random() * 200);
+  state.reconnectTimer = setTimeout(() => {
+    state.reconnectTimer = null;
+    if (state.leaving) return;
+    state.resumeRequested = true;
+    connect(true);
+  }, delay);
 }
 
 function handlePacket(socket, text) {
@@ -184,7 +217,20 @@ function handlePacket(socket, text) {
   if (text.startsWith('40')) {
     state.ready = true;
     state.connecting = false;
+    state.reconnectAttempt = 0;
     setConnection('已连接', 'ok');
+    if (state.resumeRequested) {
+      state.resumeRequested = false;
+      state.restoring = true;
+      state.reconnecting = true;
+      setConnection('正在恢复会话...');
+      if (!send('join_private', ROOM, state.privateId)) {
+        state.restoring = false;
+        state.reconnecting = false;
+        showJoin('无法恢复连接，请重新加入。', 'error');
+      }
+      return;
+    }
     if (state.pendingJoin) sendJoinSequence();
     return;
   }
@@ -249,14 +295,26 @@ function sendJoinSequence() {
   }, 4000);
 }
 
+function cancelReconnect() {
+  if (state.reconnectTimer) clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = null;
+  state.reconnectAttempt = 0;
+  state.reconnecting = false;
+  state.restoring = false;
+  state.resumeRequested = false;
+}
+
 function finishLeave(text) {
   if (state.leaveTimer) clearTimeout(state.leaveTimer);
   state.leaveTimer = null;
   state.leaving = false;
+  cancelReconnect();
+  try { sessionStorage.removeItem('generals.sessionRoom'); } catch { /* storage unavailable */ }
   showJoin(text, 'ok');
 }
 
 function leaveCurrent() {
+  cancelReconnect();
   if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
     showJoin('已离开，请重新连接。', 'ok');
     return;
@@ -283,6 +341,7 @@ function handleEvent(name, args) {
         state.myIndex = data.playerIndex;
         state.ownerIndex = Number.isInteger(data.owner) ? data.owner : 0;
         if (Number.isInteger(data.roomNumber)) state.roomNumber = data.roomNumber;
+        try { sessionStorage.setItem('generals.sessionRoom', ROOM); } catch { /* storage unavailable */ }
         if (state.phase === 'joining') {
           state.phase = 'lobby';
           showLobby();
@@ -297,6 +356,11 @@ function handleEvent(name, args) {
         if (Number.isInteger(data.lobbyRevision) && data.lobbyRevision < state.lobbyRevision) break;
         if (Number.isInteger(data.lobbyRevision)) state.lobbyRevision = data.lobbyRevision;
         state.lobby = data;
+        if (state.restoring) {
+          state.restoring = false;
+          state.reconnecting = false;
+          setConnection('已恢复', 'ok');
+        }
         if (Number.isInteger(data.roomNumber)) state.roomNumber = data.roomNumber;
         if (Number.isInteger(data.lobbyIndex)) state.myIndex = data.lobbyIndex;
         if (Number.isInteger(data.owner)) state.ownerIndex = data.owner;
@@ -422,6 +486,13 @@ function handleUsernameReply(message) {
 
 function handleError(message, detail) {
   const text = typeof message === 'string' ? message : String(message ?? '未知错误');
+  if (detail && typeof detail.reason === 'string' && detail.reason.startsWith('reconnect')) {
+    state.restoring = false;
+    state.reconnecting = false;
+    if (state.reconnectTimer) { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; }
+    showJoin(`无法恢复对局：${text}`, 'error');
+    return;
+  }
   if (detail && Number.isInteger(detail.attackIndex)) {
     const rejected = state.pending.find((move) => move.attackIndex === detail.attackIndex);
     if (rejected) {
@@ -495,6 +566,12 @@ function applyLobbyReset(lobby, version, roomNumber) {
   return true;
 }
 
+function defaultMapSide(players) {
+  if (players === 2) return 15;
+  if (players === 4) return 17;
+  return Math.min(64, Math.max(15, 2 * players + 7));
+}
+
 function renderLobby() {
   const lobby = state.lobby;
   if (!lobby) return;
@@ -523,7 +600,7 @@ function renderLobby() {
   }
   const count = players.length;
   const ready = force.length;
-  $('lobby-summary').textContent = `${count}/${lobby.playerCap ?? '?'} 人 · 已准备 ${ready} 人`;
+  $('lobby-summary').textContent = `${count}/${lobby.playerCap ?? '?'} 人 · ${(lobby.options?.matchKind ?? (Number(lobby.playerCap) === 2 ? 'duel' : 'ffa')) === 'duel' ? '1v1' : 'FFA'} · 已准备 ${ready} 人`;
   const isHost = state.myIndex === state.ownerIndex;
   const options = lobby.options && typeof lobby.options === 'object' ? lobby.options : {};
   const scenario = options.localScenario;
@@ -669,6 +746,7 @@ function startGame(data) {
   state.result = null;
   state.leaving = false;
   state.myIndex = Number.isInteger(data.playerIndex) ? data.playerIndex : state.myIndex;
+  state.matchKind = data.options?.matchKind ?? (Array.isArray(data.usernames) && data.usernames.length === 2 ? 'duel' : 'ffa');
   state.ownerIndex = 0;
   state.control = { paused: false, tickMs: data.options?.tickMs ?? 500, owner: 0 };
   state.width = Number.isInteger(data.width) ? data.width : 15;
@@ -763,6 +841,13 @@ function applyUpdate(data) {
   state.scores = Array.isArray(data.scores) ? data.scores : [];
   state.turn = Number.isInteger(data.turn) ? data.turn : state.turn;
   if (Number.isSafeInteger(data.attackIndex)) state.serverAttackIndex = data.attackIndex;
+  if (state.restoring) {
+    state.nextAttackIndex = Math.max(1, (state.serverAttackIndex ?? 0) + 1);
+    state.restoring = false;
+    state.reconnecting = false;
+    setConnection('已恢复', 'ok');
+    setMessage('game-message', '连接已恢复，旧队列已清除。');
+  }
   const before = state.pending.length;
   const consumed = state.pending.filter((move) => move.attackIndex <= state.serverAttackIndex);
   state.pending = state.pending.filter((move) => move.attackIndex > state.serverAttackIndex);
@@ -797,8 +882,10 @@ function fitBoard() {
 }
 
 function playerColor(index, data = state) {
-  const color = data.colors?.[index];
-  return COLORS[(Number.isInteger(color) ? color : index) % COLORS.length] || '#777';
+  const color = Number.isInteger(data.colors?.[index]) ? data.colors[index] : index;
+  if (color >= 0 && color < COLORS.length) return COLORS[color];
+  const hue = (color * 137.508) % 360;
+  return `hsl(${hue.toFixed(1)} 68% ${44 + (color % 3) * 6}%)`;
 }
 
 function isAdjacent(from, to) {
@@ -979,6 +1066,8 @@ function renderScores() {
     label.className = 'score-name';
     label.textContent = name || `玩家 ${index + 1}`;
     label.title = label.textContent;
+    element.dataset.playerIndex = String(index + 1);
+    element.title = `#${index + 1} ${label.textContent}`;
     element.append(dot, label);
     const cities = state.cities.filter((tile) => state.terrain[tile] === index && !state.generals.includes(tile)).length;
     for (const [value, title, unit] of [[score?.total ?? '?', '兵力', '兵'], [score?.tiles ?? '?', '土地', '地'], [index === state.myIndex ? cities : `${cities} 可见`, index === state.myIndex ? '拥有城市（不含王城）' : '当前可见城市（不含王城）', '城']]) {
@@ -1086,6 +1175,10 @@ function onTileContextMenu(event, index) {
 
 function trySendMove(from, to, allowFuture = false, half = state.half) {
   if (state.phase !== 'playing' || SPECTATOR) return false;
+  if (state.reconnecting || state.restoring) {
+    setMessage('game-message', '连接恢复中，操作暂不可用。', 'error');
+    return false;
+  }
   if (!Number.isInteger(from) || !Number.isInteger(to)) return false;
   if (from < 0 || to < 0 || from >= state.armies.length || to >= state.armies.length) return false;
   if (!isAdjacent(from, to)) {
@@ -1453,7 +1546,7 @@ for (const id of ['players-select', 'map-size-auto']) {
   $(id).addEventListener('change', () => {
     state.settingsDirty = true;
     if ($('map-size-auto').checked) {
-      const side = $('players-select').value === '4' ? 17 : 15;
+      const side = defaultMapSide(Number($('players-select').value) || 2);
       $('width-input').value = $('height-input').value = String(side);
     }
     renderLobby();
@@ -1514,7 +1607,18 @@ if (SPECTATOR) {
     history.replaceState(null, '', url);
   });
   void pollViewer();
-} else void loadScenarioPresets();
+} else {
+  void loadScenarioPresets();
+  try {
+    if (state.name && sessionStorage.getItem('generals.sessionRoom') === ROOM) {
+      state.phase = 'lobby';
+      state.resumeRequested = true;
+      state.reconnecting = true;
+      setConnection('正在恢复会话...');
+      connect(true);
+    }
+  } catch { /* storage unavailable */ }
+}
 
 async function pollViewer() {
   try {
