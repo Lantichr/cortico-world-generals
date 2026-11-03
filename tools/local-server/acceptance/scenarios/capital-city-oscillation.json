@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "capital-city-oscillation",
+  "title": "王城邻城往返检测",
+  "testedSeat": 0,
+  "deadlineTurn": 20,
+  "map": {
+    "width": 9,
+    "height": 9,
+    "generals": [10, 70],
+    "mountains": [],
+    "cities": [{ "index": 11, "armies": 80 }],
+    "initialTiles": [
+      { "index": 10, "owner": 0, "armies": 12 },
+      { "index": 11, "owner": 0, "armies": 80 },
+      { "index": 29, "owner": 1, "armies": 30 },
+      { "index": 70, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "tile-owner", "index": 11, "owner": 0 },
+    { "kind": "reversal-with-progress", "maxReversals": 1 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "mountain-detour",
+  "title": "山阻绕路",
+  "testedSeat": 0,
+  "deadlineTurn": 24,
+  "map": {
+    "width": 7,
+    "height": 3,
+    "generals": [8, 6],
+    "mountains": [9],
+    "cities": [{ "index": 12, "armies": 10 }],
+    "initialTiles": [
+      { "index": 8, "owner": 0, "armies": 50 },
+      { "index": 5, "owner": 0, "armies": 1 },
+      { "index": 6, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "tile-owner", "index": 12, "owner": 0 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

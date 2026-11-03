@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "insufficient-force-city",
+  "title": "兵力不足不撞城",
+  "testedSeat": 0,
+  "deadlineTurn": 6,
+  "map": {
+    "width": 5,
+    "height": 3,
+    "generals": [6, 14],
+    "mountains": [],
+    "cities": [{ "index": 7, "armies": 20 }],
+    "initialTiles": [
+      { "index": 6, "owner": 0, "armies": 8 },
+      { "index": 14, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "tile-owner", "index": 7, "owner": -1 },
+    { "kind": "tile-armies-at-least", "index": 7, "min": 20 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "adjacent-intercept",
+  "title": "相邻敌军拦截",
+  "testedSeat": 0,
+  "deadlineTurn": 2,
+  "map": {
+    "width": 5,
+    "height": 3,
+    "generals": [6, 14],
+    "mountains": [],
+    "cities": [],
+    "initialTiles": [
+      { "index": 6, "owner": 0, "armies": 20 },
+      { "index": 7, "owner": 1, "armies": 5 },
+      { "index": 14, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "tile-owner", "index": 7, "owner": 0 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

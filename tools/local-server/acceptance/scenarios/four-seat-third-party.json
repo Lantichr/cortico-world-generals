@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "id": "four-seat-third-party",
+  "title": "4人第三方攻击的防守与机会",
+  "testedSeat": 0,
+  "deadlineTurn": 12,
+  "map": {
+    "width": 7,
+    "height": 5,
+    "generals": [16, 34, 30, 6],
+    "mountains": [],
+    "cities": [{ "index": 24, "armies": 5 }],
+    "initialTiles": [
+      { "index": 16, "owner": 0, "armies": 20 },
+      { "index": 17, "owner": 0, "armies": 1 },
+      { "index": 8, "owner": 1, "armies": 12 },
+      { "index": 34, "owner": 1, "armies": 1000 },
+      { "index": 29, "owner": 2, "armies": 8 },
+      { "index": 30, "owner": 2, "armies": 1000 },
+      { "index": 13, "owner": 3, "armies": 8 },
+      { "index": 6, "owner": 3, "armies": 1000 }
+    ]
+  },
+  "opponents": [
+    {
+      "seat": 1,
+      "actions": [
+        {
+          "turn": 1,
+          "move": { "from": 8, "to": 9, "half": false },
+          "requires": [{ "kind": "tile-owner", "index": 8, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+          "skipReason": "third_party_stack_captured"
+        },
+        {
+          "turn": 2,
+          "move": { "from": 9, "to": 16, "half": false },
+          "requires": [{ "kind": "tile-owner", "index": 9, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+          "skipReason": "third_party_attack_intercepted"
+        }
+      ]
+    },
+    {
+      "seat": 2,
+      "actions": [{
+        "turn": 2,
+        "move": { "from": 29, "to": 28, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 29, "owner": 2 }],
+        "skipReason": "second_opponent_stack_captured"
+      }]
+    },
+    {
+      "seat": 3,
+      "actions": [{
+        "turn": 2,
+        "move": { "from": 13, "to": 12, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 13, "owner": 3 }],
+        "skipReason": "third_opponent_stack_captured"
+      }]
+    }
+  ],
+  "success": [
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "tile-owner", "index": 24, "owner": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

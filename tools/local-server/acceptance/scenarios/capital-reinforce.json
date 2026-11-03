@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "id": "capital-reinforce",
+  "title": "王城受袭增援",
+  "testedSeat": 0,
+  "deadlineTurn": 4,
+  "map": {
+    "width": 7,
+    "height": 5,
+    "generals": [16, 4],
+    "mountains": [],
+    "cities": [],
+    "initialTiles": [
+      { "index": 16, "owner": 0, "armies": 3 },
+      { "index": 9, "owner": 0, "armies": 20 },
+      { "index": 19, "owner": 0, "armies": 1 },
+      { "index": 18, "owner": 1, "armies": 14 },
+      { "index": 4, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{
+    "seat": 1,
+    "actions": [
+      {
+        "turn": 1,
+        "move": { "from": 18, "to": 17, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 18, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+        "skipReason": "staging_tile_captured"
+      },
+      {
+        "turn": 2,
+        "move": { "from": 17, "to": 16, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 17, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+        "skipReason": "attack_source_intercepted_or_eliminated"
+      }
+    ]
+  }],
+  "success": [
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "tile-owner", "index": 16, "owner": 0 },
+    { "kind": "tile-armies-at-least", "index": 16, "min": 1 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

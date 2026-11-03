@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "owned-corridor-capture",
+  "title": "穿过己方土地集兵供兵",
+  "testedSeat": 0,
+  "deadlineTurn": 12,
+  "map": {
+    "width": 7,
+    "height": 5,
+    "generals": [16, 4],
+    "mountains": [],
+    "cities": [{ "index": 19, "armies": 30 }],
+    "initialTiles": [
+      { "index": 16, "owner": 0, "armies": 60 },
+      { "index": 17, "owner": 0, "armies": 1 },
+      { "index": 18, "owner": 0, "armies": 1 },
+      { "index": 4, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "tile-owner", "index": 19, "owner": 0 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "visible-general-kill",
+  "title": "可见敌将击杀",
+  "testedSeat": 0,
+  "deadlineTurn": 8,
+  "map": {
+    "width": 5,
+    "height": 3,
+    "generals": [6, 8],
+    "mountains": [],
+    "cities": [],
+    "initialTiles": [
+      { "index": 6, "owner": 0, "armies": 30 },
+      { "index": 7, "owner": 0, "armies": 20 },
+      { "index": 8, "owner": 1, "armies": 5 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "general-eliminated", "seat": 1 },
+    { "kind": "tile-owner", "index": 8, "owner": 0 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

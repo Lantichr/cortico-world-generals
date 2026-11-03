@@ -16,6 +16,8 @@ const hash = (value) => createHash('sha256').update(typeof value === 'string' ||
 const toolDir = fileURLToPath(new URL('./', import.meta.url));
 const safeId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
 export const DEFAULT_POLICY = { deadlineMs: 500, hardWatchdogMs: 10000, initWatchdogMs: 180000, maxTurns: 3000 };
+const MAX_LATENCY_SAMPLES = 20000;
+const millis = (value) => Math.round(value * 1000) / 1000;
 
 function checkedPolicy(value = {}) {
   const policy = { ...DEFAULT_POLICY, ...value };
@@ -64,10 +66,12 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
   if (spec.format !== (count === 2 ? 'duel' : 'ffa')) throw new Error('format does not match seat count');
   fs.mkdirSync(outputDir, { recursive: true });
   const clients = [], rpcs = [], identities = spec.players.map(() => randomUUID()), surrendered = new Set();
-  const stats = spec.players.map(() => ({ steps: 0, late: 0, wallMs: 0, maxWallMs: 0, computeMs: 0, invalid: 0, contested: 0, moves: 0 }));
+  const stats = spec.players.map(() => ({ steps: 0, pass: 0, late: 0, wallMs: 0, maxWallMs: 0, computeMs: 0, invalid: 0, rejected: 0,
+    engineInvalid: 0, contested: 0, moves: 0, surrenders: 0, wallSamplesMs: [], computeSamplesMs: [], latencySamplesTruncated: false }));
   const result = { id: spec.id, format: spec.format, mapId: spec.map.id, mapSeed: spec.map.seed ?? spec.seed, mode: map.mode,
     players: spec.players, valid: false, winner: null, censor: null, eliminatedAt: spec.players.map(() => null), stats,
-    startupMs: [], reportedOptions: [], implementations: [], budgets: spec.players.map((id) => roster.find((entry) => entry.id === id)?.init ?? {}),
+    startupMs: [], profiles: [], reportedOptions: [], implementations: [],
+    budgets: spec.players.map((id) => roster.find((entry) => entry.id === id)?.init ?? {}),
     versions: spec.players.map((id) => roster.find((entry) => entry.id === id)?.version ?? null) };
   const fd = fs.openSync(path.join(outputDir, `${spec.id}.jsonl`), 'wx');
   const write = (entry) => fs.writeSync(fd, JSON.stringify(entry) + '\n');
@@ -97,6 +101,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
       result.startupMs.push(init.wallMs); write({ kind: 'init', seat, wallMs: init.wallMs, response: init.response });
       result.reportedOptions.push(init.response.options ?? null);
       result.implementations.push(init.response.implementation ?? null);
+      result.profiles.push(init.response.profile ?? entry.profile ?? null);
       const client = new ProtocolClient(`${base.replace('http:', 'ws:')}socket.io/?EIO=4&transport=websocket`, `seat-${seat}`);
       clients.push(client); await client.connect(); await client.joinAndName(room, identities[seat], entry.id.slice(0, 24));
       if (seat === 0) await post(base, `api/rooms/${room}/options`, { privateId: identities[0], players: count });
@@ -121,16 +126,24 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
         if (!Object.hasOwn(response, 'move') || (response.surrender !== undefined && typeof response.surrender !== 'boolean')) throw new Error('invalid adapter response');
         const stat = stats[seat], late = wallMs > policy.deadlineMs;
         stat.steps++; stat.wallMs += wallMs; stat.maxWallMs = Math.max(stat.maxWallMs, wallMs);
-        if (Number.isFinite(response.computeMs)) stat.computeMs += response.computeMs;
+        if (stat.wallSamplesMs.length < MAX_LATENCY_SAMPLES) stat.wallSamplesMs.push(millis(wallMs));
+        else stat.latencySamplesTruncated = true;
+        if (Number.isFinite(response.computeMs)) {
+          stat.computeMs += response.computeMs;
+          if (stat.computeSamplesMs.length < MAX_LATENCY_SAMPLES) stat.computeSamplesMs.push(millis(response.computeMs));
+          else stat.latencySamplesTruncated = true;
+        }
         if (late) stat.late++;
+        if (!late && response.move === null && response.surrender !== true) stat.pass++;
         raw.push(response.move); moves.push(late ? null : response.move); timings.push({ wallMs, late, computeMs: response.computeMs ?? null });
         if (response.surrender === true && !late) {
           clients[seat].leaveGame(); await clients[seat].waitFor('queue_left'); surrendered.add(seat);
+          stat.surrenders++;
           result.eliminatedAt[seat] ??= turn;
           admissions.push({ surrendered: true });
         } else if (!late && response.move !== null) {
           const admission = await enqueue(clients[seat], base, room, seat, response.move, turn);
-          if (admission.rejected) stat.invalid++;
+          if (admission.rejected) { stat.invalid++; stat.rejected++; }
           admissions.push(admission);
         } else admissions.push(null);
       }
@@ -144,7 +157,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
           const outcome = update.args[0].localOutcome?.kind;
           if (outcome === 'executed') stats[seat].moves++;
           else if (outcome === 'contested') stats[seat].contested++;
-          else if (outcome && !['pass', 'dead', 'surrender'].includes(outcome)) stats[seat].invalid++;
+          else if (outcome && !['pass', 'dead', 'surrender'].includes(outcome)) { stats[seat].invalid++; stats[seat].engineInvalid++; }
         }
         const current = observations.find((_, seat) => !surrendered.has(seat));
         for (let seat = 0; seat < count; seat++) {
@@ -167,10 +180,14 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
     result.winner = roomState.result?.winner ?? null;
     result.censor = result.winner === null ? roomState.result?.censorReason ?? 'unknown_end' : null;
     result.turn = roomState.result?.turn ?? observations[0].turn;
+    result.endReason = result.winner !== null ? 'winner' : result.censor;
   } catch (error) {
     result.error = String(error.stack ?? error);
     if (base && clients.length) try { await control('abort', { reason: 'adapter_failure' }); } catch { /* room may not have started */ }
   } finally {
+    result.seatMetadata = spec.players.map((id, seat) => ({ id, profile: result.profiles[seat] ?? null,
+      implementation: result.implementations[seat] ?? null, options: result.reportedOptions[seat] ?? null,
+      declaredVersion: result.versions[seat] ?? null, declaredInit: result.budgets[seat] ?? null }));
     result.replayId = replayId ?? null;
     result.turn ??= observations?.[0]?.turn ?? null;
     write({ kind: 'result', result }); fs.fsyncSync(fd); fs.closeSync(fd);
@@ -207,6 +224,7 @@ export function freezeTournament(config, configDir) {
   if (!Array.isArray(roster) || new Set(roster.map((e) => e.id)).size !== roster.length) throw new Error('invalid roster');
   for (const entry of roster) {
     if (!safeId.test(entry.id) || !Array.isArray(entry.command) || !entry.command.length || entry.command.some((arg) => typeof arg !== 'string')) throw new Error('invalid roster entry');
+    if (entry.profile !== undefined && (typeof entry.profile !== 'string' || !entry.profile)) throw new Error('invalid roster profile');
     if (entry.cwd) entry.cwd = resolve(entry.cwd);
   }
   const format = config.format ?? 'all';

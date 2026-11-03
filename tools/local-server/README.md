@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -196,6 +196,30 @@ await server.stop();
 预设包括关口集兵、王城与相邻城市往返、夺城与持续补兵、三种修饰规则及四种特殊地形。
 它们用于固定局面回归；未经过平衡性验收的场景不能用于实力排名。
 
+## 场景验收
+
+`acceptance/` 用真实 `Referee` 和被测策略自己的雾观测执行固定脚本对局。场景、脚本、初始布局和成功条件在运行前冻结；脚本只按 turn 提交预先声明的动作，默认 pass，不读取被测策略或全图。每个 step 记录己方决策、合法性、实际结算、脚本动作与结算、必要的受测视野事实和状态哈希。结果分为 `passed`、`failed`、`invalid`：脚本意外非法、场景/环境初始化失败是 `invalid`，策略行为不满足条件是 `failed`，策略自身异常也是 `failed`。
+
+支持的条件只有明确枚举的机械谓词：指定格归属、指定格最低兵力、指定 seat 王城存活/被消灭、被测 seat 非法动作为 0、往返次数与净进展。`firstAchieved` 同时记录 `step`（被测策略决策步）和 `turn`（游戏回合）；初始成立为 `{step:0,turn:0}`。保护条件（王城、指定格归属）每步检查，终局再验收；`firstFailed` 记录首次失效，`checkedThroughTurn` 记录检查截止。往返把最近一次有效移动与当前有效移动比较，pass 不重置；只有距上次反转以来没有新增进展的往返计入 `wastedReversals`，一次扩地不会永久豁免后续循环。
+
+脚本动作可写 `requires` 与 `skipReason`；来源格已被正确拦截时跳过并记录原因，不算无效。统一规则：脚本 seat 一旦被消灭，该 seat 的后续动作一律跳过并记录 `seat_eliminated`。没有声明前置条件的意外非法仍判 `invalid`。
+
+日志与 result 使用独占创建（`wx`）；同一输出目录已有同名文件时返回 `invalid/output_exists`，不覆盖已有 run。CLI 默认每次生成新的 `runs/acceptance-<时间>-<随机>`，显式 `--out` 指向非空目录会直接拒绝。
+
+```bash
+node acceptance/cli.mjs list
+node acceptance/cli.mjs run --scenario short-path-city --profile easy --out ./runs/acceptance-manual
+node acceptance/cli.mjs run-all --profiles naive,easy,medium,hard --out ./runs/acceptance-all
+```
+
+`run-all` 写出 `comparison.json` 与 `comparison.md`，含每项首达 `{step,turn}`、终局条件、失败证据和复现命令。十个内置场景覆盖足兵夺城、山阻绕路、可见敌将击杀、王城受援、相邻拦截、双威胁守军、兵力不足不撞城、己方通道集兵、王城邻城往返检测和四人第三方攻击下的防守与机会。`naive` 是弱对照，允许失败；这些固定脚本不是强度排名。场景 JSON 位于 `acceptance/scenarios/`，可直接复制为新场景。
+
+`two-threats-reserve` 验收王城归属、守军和生存。两股敌军按 turn 1/turn 2 先后攻击；拦截第一股或留守王城都可通过。全出 6→7 会只留 1 兵，第二股攻击丢城并失败；半出或留守则通过。
+
+`mountain-detour` 的失败含义是“未在截止夺城（turn 24）”，不是非法移动或寻路失败。medium/hard 在侦察到 1000 兵敌将后选择保守/守势是有效策略反应；报告只记录终局目标未达成，不把该反应写成规则错误。
+
+结果中的 `frozen` 同时含场景哈希、脚本哈希、官方引擎/服务源码哈希、`acceptance/` 执行器文件哈希，以及本次实际加载的策略源码文件哈希（easy/naive 本地文件、medium/hard 冻结 manifest、city-half 的 `src/agent` TS/Python 含 `vendor/base`，跳过 `__pycache__`/`.pyc`）。只改策略或验收执行器也会使 hash 变化；city-half 缺少必需源文件会直接报错。
+
 ## 特殊规则
 
 大厅 `mode` 接收 `standard`、`city-state`、`leapfrog`、`defection`，修饰规则各自单独启用。
@@ -269,6 +293,23 @@ freeze 生成不可覆盖的 manifest，记录政策、赛程、种子、座位�
 请将适配器间接依赖的后端源码目录加入 sourceDirs；未声明的间接依赖不在冻结范围内。配置路径相对配置文件，freeze 后的适配器 cwd 默认配置文件目录。程序化 playServerGame 的默认 cwd 为本工具目录。
 run 校验 manifest 和冻结文件，跳过已完成局；存在无效局时停止。若进程中断留下无结果的半份局日志，保留该记录并使用新 runDir，避免混写。
 输出每局 JSONL、result.json、stderr.log、磁盘复盘，以及复用现有算法生成的 summary.json、report.md。短局验收结果不作为强度排名。
+
+### 赛事统计
+
+每局 `result.json` 的 `stats` 逐 seat 记录 `steps`（决策数）、`pass`、`rejected`、`engineInvalid`、`invalid`、`contested`、`late`、`moves`、`surrenders`，并保存精确的 `wallSamplesMs`、`computeSamplesMs`。`startupMs` 单独记录初始化耗时。`summary.json` 增加 `recorded`、`invalidGames`、`censored`、`completed`、`unfinished`、`endReasons`、`bySeat`、`byMap`、`byMode`、`pairwise`、`metadata` 和 `anomalies`。`metadata` 使用名单显式 `profile` 与适配器返回的 `implementation`、`options`，不再按 id 的 `s1-` 前缀分组。
+
+延迟分位数为 nearest-rank p50/p95/p99，并给出样本数；旧 result 没有原始样本时只报告已有均值和最大值，`wall`/`compute` 为 null，不伪造分位数。`compute` 只在存在 `computeSamplesMs` 时计算均值/最大值和分位，旧记录中的累计 `computeMs` 不作为单步最大值。采样达到上限时 `latencySamplesTruncated`/`wallCoverage`/`computeCoverage` 标出覆盖与截断，报告不把截断样本当完整分布。`pass` 率只用带 `pass` 字段的决策作分母，`passCoverage` 给出覆盖决策/总决策；混合旧新结果不会把缺失字段当 0。有效局、无效局、完成局和截止局分开计数；截止局没有胜者，`resolvedWinRate` 排除截止局，积分率中的 0.5 只用于排序。FFA 表分别展示获胜率、生存分及各自的 bootstrap 区间；1v1 表展示积分率及其区间。模式表使用每模式真实有效局数，不按策略行累加。区间按 mapSeed 分簇；少于两个种子簇时为 null。异常列表包含无效局、截止局、缺局、零步、迟到/非法/争抢动作、种子簇不足、座位胜率差和缺失配对。
+
+### 32 局固定赛事
+
+`acceptance/tournament32.mjs` 生成显式 roster 与 schedule，冻结 manifest 和源码后运行 naive/easy/medium/hard：6 对 1v1 × 2 个 15×15 地图种子 × 双座 = 24 局，四人同 2 个 17×17 种子 × 4 轮换 = 8 局。`maxTurns` 2000，软截止 1000 ms，硬超时 15000 ms。
+
+```bash
+node acceptance/tournament32.mjs --tag 20261103
+# 数据：runs/tournament32-20261103/（manifest、每局日志、summary、report）
+```
+
+每次使用新的 runDir，不与旧结果或场景验收目录混用；已冻结的 manifest 不可改写，恢复运行会跳过已完成局。
 
 ## 协议
 

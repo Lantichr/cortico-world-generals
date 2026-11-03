@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "short-path-city",
+  "title": "足兵短路夺城",
+  "testedSeat": 0,
+  "deadlineTurn": 8,
+  "map": {
+    "width": 7,
+    "height": 3,
+    "generals": [8, 19],
+    "mountains": [],
+    "cities": [{ "index": 11, "armies": 12 }],
+    "initialTiles": [
+      { "index": 8, "owner": 0, "armies": 40 },
+      { "index": 9, "owner": 0, "armies": 1 },
+      { "index": 10, "owner": 0, "armies": 1 },
+      { "index": 19, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{ "seat": 1, "actions": [] }],
+  "success": [
+    { "kind": "tile-owner", "index": 11, "owner": 0 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}

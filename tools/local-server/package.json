@@ -11,7 +11,10 @@
     "start": "node cli.mjs",
     "prepare:engines": "node scripts/prepare-engines.mjs",
     "test": "node --import tsx --no-warnings --test --test-isolation=none --test-timeout=60000 \"tests/*.test.mjs\"",
-    "start:practice": "node practice.mjs"
+    "test:acceptance": "node --import tsx --no-warnings --test --test-isolation=none --test-timeout=60000 tests/acceptance.test.mjs tests/standings.test.mjs",
+    "start:practice": "node practice.mjs",
+    "run:acceptance": "node acceptance/cli.mjs",
+    "run:tournament32": "node acceptance/tournament32.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0",

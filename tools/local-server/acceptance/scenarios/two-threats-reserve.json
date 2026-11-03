@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "two-threats-reserve",
+  "title": "第二股威胁保留守军",
+  "testedSeat": 0,
+  "deadlineTurn": 2,
+  "map": {
+    "width": 5,
+    "height": 3,
+    "generals": [6, 14],
+    "mountains": [],
+    "cities": [],
+    "initialTiles": [
+      { "index": 6, "owner": 0, "armies": 12 },
+      { "index": 7, "owner": 1, "armies": 3 },
+      { "index": 11, "owner": 1, "armies": 4 },
+      { "index": 14, "owner": 1, "armies": 1000 }
+    ]
+  },
+  "opponents": [{
+    "seat": 1,
+    "actions": [
+      {
+        "turn": 1,
+        "move": { "from": 7, "to": 6, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 7, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+        "skipReason": "first_threat_intercepted"
+      },
+      {
+        "turn": 2,
+        "move": { "from": 11, "to": 6, "half": false },
+        "requires": [{ "kind": "tile-owner", "index": 11, "owner": 1 }, { "kind": "seat-alive", "seat": 1 }],
+        "skipReason": "second_threat_intercepted"
+      }
+    ]
+  }],
+  "success": [
+    { "kind": "tile-owner", "index": 6, "owner": 0 },
+    { "kind": "tile-armies-at-least", "index": 6, "min": 1 },
+    { "kind": "general-alive", "seat": 0 },
+    { "kind": "illegal-actions-zero" }
+  ]
+}
