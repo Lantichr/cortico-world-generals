@@ -320,3 +320,14 @@ a { color: #e9d283; }
 .tile.vision-building { background: #65636f; }
 .tile.swamp { background-image: repeating-linear-gradient(0deg, #38a57988 0 3px, transparent 3px 10px); }
 .tile.desert { background-image: radial-gradient(#f7d87d 1.4px, transparent 1.6px); background-size: 7px 7px; }
+
+.editor-panel { margin: 0 auto 18px; }
+.editor-panel.hidden { display: none !important; }
+.editor-loading {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: #16181c;
+  color: var(--muted);
+  font-size: 13px;
+}

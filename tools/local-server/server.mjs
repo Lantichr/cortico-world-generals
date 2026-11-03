@@ -31,6 +31,10 @@ const STATIC_FILES = new Map([
   ['app.js', { file: new URL('app.js', PUBLIC_DIR), mime: 'text/javascript; charset=utf-8' }],
   ['styles.css', { file: new URL('styles.css', PUBLIC_DIR), mime: 'text/css; charset=utf-8' }],
   ['landing.js', { file: new URL('landing.js', PUBLIC_DIR), mime: 'text/javascript; charset=utf-8' }],
+  ['editor-model.mjs', { file: new URL('editor-model.mjs', PUBLIC_DIR), mime: 'text/javascript; charset=utf-8' }],
+  ['editor.mjs', { file: new URL('editor.mjs', PUBLIC_DIR), mime: 'text/javascript; charset=utf-8' }],
+  ['editor-host.mjs', { file: new URL('editor-host.mjs', PUBLIC_DIR), mime: 'text/javascript; charset=utf-8' }],
+  ['editor.css', { file: new URL('editor.css', PUBLIC_DIR), mime: 'text/css; charset=utf-8' }],
 ]);
 const MAX_BODY_BYTES = 16 * 1024;
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -297,6 +301,7 @@ export function createLocalServer(options = {}) {
       id,
       lobbyIndex: state.nextLobbyIndex++,
       lobbyRevision: 0,
+      editToken: randomUUID(),
       maxPlayers: cfg.defaultPlayers,
       matchKind: matchKindForPlayers(cfg.defaultPlayers),
       mode: 'standard',
@@ -320,6 +325,12 @@ export function createLocalServer(options = {}) {
     clearRoomTimer(room);
     clearReconnectTimers(room);
     state.rooms.delete(room.id);
+  }
+
+  /** Lobby map edit token: rotates when the editable layout changes, never on ready/member updates. */
+  function rotateEditToken(room) {
+    room.editToken = randomUUID();
+    return room.editToken;
   }
 
   function clearRoomTimer(room) {
@@ -613,6 +624,7 @@ export function createLocalServer(options = {}) {
         return false;
       }
     }
+    rotateEditToken(room);
     players.forEach((player, index) => {
       player.playerIndex = index;
       player.ready = false;
@@ -1503,7 +1515,10 @@ export function createLocalServer(options = {}) {
         if (scenarioMatch[2]) {
           const scenario = room.scenario ?? normalizeScenario({ version: 1, id: `export-${room.id}`, title: `房间 ${room.id} 地图`,
             map: room.game?.mapSpec ?? createMapSpec(cfg.mapFactory, { seed: room.seed, players: room.maxPlayers, width: room.width, height: room.height, mode: room.mode, terrain: room.terrain }) });
-          sendJson(response, 200, { scenario }); return;
+          sendJson(response, 200, { scenario, token: room.editToken }); return;
+        }
+        if (body.expectedToken !== undefined && body.expectedToken !== room.editToken) {
+          sendJson(response, 409, { error: '地图已变化，请重新读取最新初始图后再应用' }); return;
         }
         let scenario;
         try {
@@ -1524,8 +1539,9 @@ export function createLocalServer(options = {}) {
           room.width = room.height = mapSizeForPlayers(room.maxPlayers);
         }
         for (const player of room.players) player.ready = false;
+        rotateEditToken(room);
         broadcastLobby(room);
-        sendJson(response, 200, { ok: true, room: publicRoom(room) });
+        sendJson(response, 200, { ok: true, room: publicRoom(room), token: room.editToken });
         return;
       }
       const optionsMatch = /^\/api\/rooms\/([^/]+)\/options$/.exec(path);
@@ -1612,6 +1628,7 @@ export function createLocalServer(options = {}) {
         }
         if (body.seed !== undefined) room.seed = body.seed;
         if (body.tickMs !== undefined) room.tickMs = body.tickMs;
+        rotateEditToken(room);
         broadcastLobby(room);
         maybeStart(room);
         sendJson(response, 200, { ok: true, room: publicRoom(room) });
@@ -1669,6 +1686,7 @@ export function createLocalServer(options = {}) {
           player.resultSent = false;
           player.surrendered = false;
         }
+        rotateEditToken(room);
         broadcastLobby(room);
         room.players.forEach((player, index) => {
           if (player.socket) {

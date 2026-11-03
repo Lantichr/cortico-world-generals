@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -177,6 +177,24 @@ await server.stop();
   相同种子、尺寸与人数得到相同地图；尺寸配置不启用 custom-map 协议模式。
 - 结束后房主可 `POST /api/rooms/<room>/reset` 回到大厅；不会自动连续开局。
 - 加入后浏览器只在本地保存随机身份和名字。刷新/断线后必须重新加入；服务器不会恢复旧任务。
+- 大厅房主可用“编辑地图”读取当前初始图（随机或固定）、在本地编辑并应用；非房主、对局中与展示页不可打开。
+
+## 地图编辑器
+
+大厅的“编辑地图”由 `public/editor-host.mjs` 接入。打开时 POST 现有
+`/api/rooms/<room>/scenario/export` 读取当前初始场景；固定场景返回固定 map，随机器返回当前种子、人数与尺寸生成的 map。
+导出响应同时返回当前房间的编辑 token。token 在房间创建时生成，不包含身份；在 options/scenario 修改、开局和重开时轮换，
+不随准备票或成员变化轮换。应用时可携 `expectedToken`，不匹配返回 409 且不修改房间；旧的不带 token 的导入接口继续兼容。
+编辑器只在本地草稿上修改，不写房间；应用时 POST 现有 `/api/rooms/<room>/scenario`，服务器仍按房主与大厅状态校验，
+成功后清空准备票并广播大厅。取消、导入失败或本地校验失败都不修改房间。
+
+编辑器支持 2–32 人、平地/山地/城市/王城/瞭望塔/天文台/沼泽/沙漠/擦除、归属与兵力、撤销/重做、文件或文本导入、
+JSON 导出、尺寸与人数调整。缩小地图或减少人数会先列出将移除的王城、城市与初始兵力，确认后才执行。
+模式与特殊地形冲突会保留内容并报错；王城不可达、阻挡物藏兵、属主或兵力越界等错误会阻止应用。
+
+离开大厅、断线、进入对局、房间重开或房主权限变化会关闭并使当前编辑器失效；进行中的旧请求会被取消，
+迟返回不会应用到其他房间或下一局。编辑器和脚本只从本站 `/public/` 加载，CSP 不放宽 `unsafe-inline` 或 `eval`；
+没有新增公开全图端点。
 
 ## 固定场景
 
@@ -376,6 +394,8 @@ node --import tsx --no-warnings --test --test-isolation=none --test-timeout=6000
 
 测试需要 Python 3.10+；`ws`、`typescript`、`tsx`、`jsdom` 均由本工具声明。
 16 个规则集成用例运行真实 Python S1，无 Persona 或 LLM。准备命令单独执行，测试没有联网下载步骤。
+大厅地图编辑器由 `tests/editor-integration.test.mjs` 用真实 JSDOM、WebSocket 与 HTTP 覆盖；其日志写入
+`artifacts/editor-integration-*.log`。
 
 ## 边界
 

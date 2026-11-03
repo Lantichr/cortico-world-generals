@@ -50,6 +50,7 @@
           <button id="import-scenario" type="button">导入 JSON</button><input id="scenario-file" type="file" accept=".json,application/json" hidden>
           <button id="export-scenario" type="button">导出初始场景</button>
           <button id="clear-scenario" type="button">恢复随机地图</button>
+          <button id="open-editor" type="button" disabled>编辑地图</button>
           <span id="scenario-label" class="muted">随机地图</span>
         </div>
         <label class="field">人数（2–32）
@@ -91,6 +92,8 @@
       </div>
       <p id="lobby-message" class="message"></p>
     </section>
+
+    <section id="map-editor-panel" class="editor-panel hidden" aria-live="polite"></section>
 
     <section id="game-panel" class="panel hidden">
       <div class="game-head">
@@ -179,5 +182,6 @@
   </main>
 
   <script type="module" src="/public/app.js"></script>
+  <script type="module" src="/public/editor-host.mjs"></script>
 </body>
 </html>

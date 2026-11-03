@@ -95,6 +95,22 @@ function setMessage(id, text, kind = '') {
   element.className = `message ${kind}`.trim();
 }
 
+function dispatchEditorEvent(name, detail = {}) {
+  document.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+function invalidateEditor(reason) {
+  if (SPECTATOR) return;
+  dispatchEditorEvent('generals:editor-invalidate', { reason, room: ROOM });
+}
+
+function disableEditorButton() {
+  const button = $('open-editor');
+  if (!button) return;
+  button.dataset.canEdit = 'false';
+  button.disabled = true;
+}
+
 function setConnection(text, kind = '') {
   for (const id of ['connection-label', 'connection-label-game']) {
     const element = $(id);
@@ -111,7 +127,9 @@ function showOnly(panel) {
 }
 
 function showJoin(text = '', kind = '') {
+  invalidateEditor('join');
   showOnly('join-panel');
+  disableEditorButton();
   state.joinEpoch++;
   state.phase = 'join';
   $('history-button').disabled = false;
@@ -180,6 +198,8 @@ function connect(reconnect = false) {
       state.path = [];
       state.selected = null;
       state.reconnecting = true;
+      invalidateEditor('disconnect');
+      disableEditorButton();
       if (state.phase === 'playing') renderAll();
       setConnection('连接断开，正在恢复...', 'error');
       scheduleReconnect();
@@ -314,6 +334,7 @@ function finishLeave(text) {
 }
 
 function leaveCurrent() {
+  invalidateEditor('leave');
   cancelReconnect();
   if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
     showJoin('已离开，请重新连接。', 'ok');
@@ -530,6 +551,7 @@ function showLobby() {
 function applyLobbyReset(lobby, version, roomNumber) {
   if (!lobby || typeof lobby !== 'object' || state.leaving) return false;
   if (state.phase !== 'ended' && state.phase !== 'lobby') return false;
+  invalidateEditor('reset');
   const signalRoom = Number.isInteger(roomNumber)
     ? roomNumber
     : (Number.isInteger(lobby.roomNumber) ? lobby.roomNumber : null);
@@ -633,6 +655,16 @@ function renderLobby() {
     for (const id of ['players-select', 'seed-input', 'random-seed', 'width-input', 'height-input', 'map-size-auto']) $(id).disabled = true;
   }
   $('settings-hint').textContent = isHost ? '满员并全部准备后开始。' : '只有房主可以修改设置。';
+  const canEdit = isHost && !state.leaving && state.phase === 'lobby';
+  const editorButton = $('open-editor');
+  if (editorButton) {
+    const editorOpen = editorButton.dataset.editorOpen === 'true';
+    editorButton.dataset.canEdit = canEdit ? 'true' : 'false';
+    editorButton.dataset.room = ROOM;
+    editorButton.disabled = !canEdit || editorOpen;
+    editorButton.title = canEdit ? '读取当前初始地图并在本地编辑' : '只有房主可以在大厅编辑地图';
+  }
+  dispatchEditorEvent('generals:editor-permission', { allowed: canEdit, room: ROOM });
   const isReady = force.includes(state.myIndex);
   $('ready-button').textContent = isReady ? '取消准备' : '准备';
   $('ready-button').disabled = state.myIndex === null || state.leaving;
@@ -649,6 +681,7 @@ function tag(text, kind) {
 }
 
 async function saveSettings() {
+  invalidateEditor('scenario-settings');
   const players = Number($('players-select').value);
   const seed = Number($('seed-input').value);
   const tickMs = Number($('tick-input').value);
@@ -695,6 +728,7 @@ async function loadScenarioPresets() {
 }
 
 async function setScenario(value) {
+  invalidateEditor('scenario-settings');
   try {
     const result = await postJson(`/api/rooms/${encodeURIComponent(ROOM)}/scenario`, { privateId: state.privateId, ...value });
     state.settingsDirty = false;
@@ -740,7 +774,9 @@ async function postJson(path, body) {
 
 function startGame(data) {
   if (!data || typeof data !== 'object') return;
+  invalidateEditor('playing');
   state.phase = 'playing';
+  disableEditorButton();
   $('history-button').disabled = true;
   state.ended = false;
   state.result = null;
@@ -1309,7 +1345,9 @@ function onKeyDown(event) {
 function endGame(kind, data, final) {
   if (state.leaving) return;
   if (state.phase !== 'playing' && state.phase !== 'ended') return;
+  invalidateEditor('ended');
   state.phase = 'ended';
+  disableEditorButton();
   state.ended = true;
   state.pending = [];
   state.path = [];
@@ -1363,6 +1401,7 @@ function renderResult() {
 }
 
 async function requestReset() {
+  invalidateEditor('reset');
   const button = $('reset-button');
   const requestEpoch = state.joinEpoch;
   button.disabled = true;
@@ -1410,6 +1449,7 @@ async function openReplay() {
 
 async function loadReplay(id, returnTo, fromFrame = 0) {
   if (!id) return;
+  invalidateEditor('replay');
   try {
     const data = await postJson(`/api/replays/${encodeURIComponent(id)}`, { privateId: state.privateId, fromFrame, maxFrames: 250 });
     state.replay = data;
@@ -1424,6 +1464,7 @@ async function loadReplay(id, returnTo, fromFrame = 0) {
 
 async function openHistory() {
   if (state.phase === 'playing') return;
+  invalidateEditor('history');
   showOnly('archive-panel'); $('archive-list').replaceChildren();
   try {
     const data = await postJson('/api/replays', { privateId: state.privateId });
@@ -1522,6 +1563,13 @@ $('load-scenario').addEventListener('click', () => {
   if (preset) void setScenario({ preset });
 });
 $('clear-scenario').addEventListener('click', () => { void setScenario({ scenario: null }); });
+$('open-editor').addEventListener('click', () => {
+  if (SPECTATOR || state.phase !== 'lobby' || state.leaving) return;
+  if (state.myIndex === null || state.myIndex !== state.ownerIndex) return;
+  if ($('open-editor').dataset.canEdit !== 'true' || $('open-editor').disabled) return;
+  setMessage('lobby-message', '正在读取当前初始地图…');
+  dispatchEditorEvent('generals:editor-request', { room: ROOM, privateId: state.privateId });
+});
 $('export-scenario').addEventListener('click', exportScenario);
 $('import-scenario').addEventListener('click', () => $('scenario-file').click());
 $('scenario-file').addEventListener('change', async () => {
@@ -1587,6 +1635,29 @@ $('replay-analysis').addEventListener('click', downloadAnalysis);
 $('history-button').addEventListener('click', openHistory);
 $('archive-close').addEventListener('click', () => showOnly(state.phase === 'join' ? 'join-panel' : state.phase === 'lobby' ? 'lobby-panel' : 'result-panel'));
 $('replay-close').addEventListener('click', closeReplay);
+document.addEventListener('generals:editor-applied', (event) => {
+  const detail = event.detail && typeof event.detail === 'object' ? event.detail : {};
+  const room = detail.room;
+  if (!room || room.room !== ROOM || state.phase !== 'lobby' || !state.lobby) return;
+  state.settingsDirty = false;
+  if (Array.isArray(state.lobby.numForce)) state.lobby.numForce = [];
+  syncRoomSettings(room);
+  setMessage('lobby-message', '地图已应用到房间，准备票已清空。', 'ok');
+});
+document.addEventListener('generals:editor-closed', (event) => {
+  if (state.phase !== 'lobby') return;
+  if (event.detail?.reason === 'cancel') setMessage('lobby-message', '已关闭地图编辑器；房间没有修改。', 'ok');
+});
+document.addEventListener('generals:editor-error', (event) => {
+  if (state.leaving) return;
+  const message = String(event.detail?.message ?? '地图编辑器不可用');
+  if (state.phase === 'lobby') setMessage('lobby-message', message, 'error');
+  else if (state.phase === 'join') setMessage('join-message', message, 'error');
+});
+document.addEventListener('generals:editor-notice', (event) => {
+  const message = String(event.detail?.message ?? '');
+  if (state.phase === 'lobby' && message) setMessage('lobby-message', message);
+});
 window.addEventListener('keydown', onKeyDown);
 window.addEventListener('resize', fitBoard);
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitBoard).observe($('board-viewport'));
@@ -1596,6 +1667,8 @@ for (const [id, factor] of [['zoom-in', 1.2], ['zoom-out', 1 / 1.2], ['fit-board
 
 if (SPECTATOR) {
   $('history-button').classList.add('hidden');
+  $('open-editor').classList.add('hidden');
+  $('open-editor').disabled = true;
   document.body.classList.add('spectator');
   $('viewpoint-control').classList.remove('hidden');
   $('viewer-hint').classList.remove('hidden');
