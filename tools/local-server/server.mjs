@@ -1,3 +1,4 @@
+import { hasAllies, normalizeTeams, matchKind } from '../../src/teams.ts';
 /**
  * Loopback Generals-compatible server: HTTP page routes, Engine.IO 4 / Socket.IO default namespace,
  * rooms, replay branches, the frozen Referee tick loop, clock controls and participant-scoped durable fog replays.
@@ -23,7 +24,7 @@ import {
 } from './protocol.mjs';
 import {
   Referee, buildFrame, buildGameStart, buildGameUpdate, createMapSpec, defaultMapFactory,
-  mapSizeForPlayers, matchKindForPlayers, MAX_ENGINE_PLAYERS, MIN_PLAYERS,
+  mapSizeForPlayers, matchKindForPlayers, normalizeMapSpec, MAX_ENGINE_PLAYERS, MIN_PLAYERS,
 } from './referee-adapter.mjs';
 
 const HOST = '127.0.0.1';
@@ -181,6 +182,7 @@ export function createLocalServer(options = {}) {
     return {
       winner: Number.isInteger(result.winner) ? result.winner : null,
       winnerName: result.winnerName ?? null,
+      ...(result.winners ? { winningTeam: result.winningTeam, winners: [...result.winners] } : {}),
       reason: result.reason,
       censorReason: result.censorReason ?? null,
       turn: result.turn ?? null,
@@ -230,6 +232,7 @@ export function createLocalServer(options = {}) {
       roomNumber: room.lobbyIndex,
       phase: room.phase,
       maxPlayers: room.maxPlayers,
+      ...(room.teams ? { teams: [...room.teams] } : {}),
       requiredPlayers: requiredSeats(room),
       matchKind: room.matchKind ?? matchKindForPlayers(room.maxPlayers),
       reconnectGraceMs: cfg.reconnectGraceMs,
@@ -268,8 +271,8 @@ export function createLocalServer(options = {}) {
       ...(branch ? { branch: { ...room.branch }, liveSeats: [...room.branchSeed.liveSeats],
         deadSeats: room.players.flatMap((player, index) => player.dead ? [index] : []),
         reservedSeats: room.players.flatMap((player, index) => player.reserved ? [index] : []) } : {}),
-      teamSize: 1,
-      teams: room.players.map((_, index) => index),
+      teamSize: hasAllies(room.teams) ? Math.max(...room.teams.map(team => room.teams.filter(value => value === team).length)) : 1,
+      teams: room.teams?.slice(0, room.players.length) ?? room.players.map((_, index) => index),
       usernames: names,
       options: {
         map: null,
@@ -279,6 +282,7 @@ export function createLocalServer(options = {}) {
         localScenario: scenarioSummary(room.scenario),
         game_speed: room.tickMs / 1000,
         modifiers: modeModifiers(room.mode),
+        ...(room.teams ? { localTeams: [...room.teams] } : {}),
         localMode: room.mode,
         localTerrain: room.terrain,
         ...(branch ? { localBranch: { ...room.branch } } : {}),
@@ -460,6 +464,7 @@ export function createLocalServer(options = {}) {
       room.branchCreatorPrivateId = creator.privateId;
       room.maxPlayers = seed.playerCount;
       room.matchKind = seed.matchKind;
+      room.teams = seed.mapSpec.teams ? [...seed.mapSpec.teams] : null;
       room.mode = seed.mapSpec.mode ?? 'standard';
       room.terrain = terrainKinds.filter((key) => seed.mapSpec[key]?.length);
       room.width = seed.mapSpec.width;
@@ -528,6 +533,7 @@ export function createLocalServer(options = {}) {
       return;
     }
     room.players.splice(index, 1);
+    if (room.teams) { room.teams = room.scenario?.map.teams ? [...room.scenario.map.teams] : null; room.matchKind = matchKind(room.maxPlayers, room.teams); for (const entry of room.players) entry.ready = false; rotateEditToken(room); }
     if (player.socket?.roomId === room.id) player.socket.roomId = null;
     if (room.players.length === 0) {
       deleteRoom(room);
@@ -793,7 +799,8 @@ export function createLocalServer(options = {}) {
         referee = createRefereeFromBranchSeed(room.branchSeed);
       } else {
         mapSpec = room.scenario ? structuredClone(room.scenario.map)
-          : createMapSpec(cfg.mapFactory, { seed: room.seed, players: room.maxPlayers, width: room.width, height: room.height, mode: room.mode, terrain: room.terrain });
+          : createMapSpec(cfg.mapFactory, { seed: room.seed, players: room.maxPlayers, width: room.width, height: room.height, mode: room.mode, terrain: room.terrain, teams: room.teams });
+        if (room.teams) mapSpec = normalizeMapSpec({ ...mapSpec, teams: room.teams }, room.maxPlayers);
         referee = new Referee(mapSpec);
       }
     } catch (error) {
@@ -806,7 +813,7 @@ export function createLocalServer(options = {}) {
       mapSpec,
       referee,
       replayId,
-      matchKind: branch ? room.branchSeed.matchKind : matchKindForPlayers(room.maxPlayers),
+      matchKind: branch ? room.branchSeed.matchKind : matchKind(room.maxPlayers, mapSpec.teams),
       branch,
       surrenderSeats: new Set(),
       tickTimer: null,
@@ -819,8 +826,8 @@ export function createLocalServer(options = {}) {
         createdAt: Date.now(),
         mapSpec,
         tickMs: room.tickMs,
-        matchKind: branch ? room.branchSeed.matchKind : matchKindForPlayers(room.maxPlayers),
-        players: players.map((player, index) => ({ name: playerDisplayName(player, index), color: index, team: index })),
+        matchKind: branch ? room.branchSeed.matchKind : matchKind(room.maxPlayers, mapSpec.teams),
+        players: players.map((player, index) => ({ name: playerDisplayName(player, index), color: index, team: mapSpec.teams?.[index] ?? index })),
         frames: [],
         result: null,
         participants: players.flatMap((player, index) => player.privateId && !player.dead
@@ -1073,15 +1080,20 @@ export function createLocalServer(options = {}) {
     room.result = result;
     game.replay.result = result;
     writeJournal(room, { kind: 'result', result });
-    const player = room.players[winner];
-    if (player?.socket && !player.resultSent) {
-      sendEvent(player.socket, 'game_won', [{}]);
-      player.resultSent = true;
+    const winningSeats = hasAllies(game.mapSpec.teams) ? game.referee.winners : [winner];
+    if (hasAllies(game.mapSpec.teams)) Object.assign(result, { winningTeam: game.referee.winningTeam, winners: winningSeats });
+    for (const seat of winningSeats) {
+      const player = room.players[seat];
+      if (player?.socket && (!player.resultSent || hasAllies(game.mapSpec.teams))) {
+        sendEvent(player.socket, 'game_won', [hasAllies(game.mapSpec.teams) ? { winningTeam: result.winningTeam, winners: winningSeats } : {}]);
+        player.resultSent = true;
+      }
     }
     for (const entry of room.players) {
       if (entry.socket) sendEvent(entry.socket, 'game_over', [{
         winner,
         winnerName: result.winnerName,
+        ...(hasAllies(game.mapSpec.teams) ? { winningTeam: result.winningTeam, winners: result.winners } : {}),
         replay_id: game.replayId,
         turn: result.turn,
         owner: ownerIndex(room),
@@ -1812,7 +1824,7 @@ export function createLocalServer(options = {}) {
         }
         if (scenarioMatch[2]) {
           const scenario = room.scenario ?? normalizeScenario({ version: 1, id: `export-${room.id}`, title: `房间 ${room.id} 地图`,
-            map: room.game?.mapSpec ?? createMapSpec(cfg.mapFactory, { seed: room.seed, players: room.maxPlayers, width: room.width, height: room.height, mode: room.mode, terrain: room.terrain }) });
+            map: room.game?.mapSpec ?? createMapSpec(cfg.mapFactory, { seed: room.seed, players: room.maxPlayers, width: room.width, height: room.height, mode: room.mode, terrain: room.terrain, teams: room.teams }) });
           sendJson(response, 200, { scenario, token: room.editToken }); return;
         }
         if (body.expectedToken !== undefined && body.expectedToken !== room.editToken) {
@@ -1827,7 +1839,8 @@ export function createLocalServer(options = {}) {
         room.scenario = scenario;
         if (scenario) {
           room.maxPlayers = scenario.map.generals.length;
-          room.matchKind = matchKindForPlayers(room.maxPlayers);
+          room.teams = scenario.map.teams ? [...scenario.map.teams] : null;
+          room.matchKind = matchKind(room.maxPlayers, room.teams);
           room.width = scenario.map.width; room.height = scenario.map.height;
           room.mode = scenario.map.mode;
           room.terrain = terrainKinds.filter(key => scenario.map[key]?.length);
@@ -1896,6 +1909,13 @@ export function createLocalServer(options = {}) {
           sendJson(response, 400, { error: 'tickMs must be an integer from 100 to 5000' });
           return;
         }
+        let teams;
+        try {
+          const input = body.teams !== undefined ? body.teams : body.players !== undefined && body.players !== room.maxPlayers ? null : room.teams;
+          teams = normalizeTeams(input, body.players ?? room.maxPlayers);
+          if (room.scenario && body.teams !== undefined && JSON.stringify(teams) !== JSON.stringify(normalizeTeams(room.scenario.map.teams, room.maxPlayers)))
+            throw new Error('固定场景的分队由场景文件决定');
+        } catch (error) { sendJson(response, 400, { error: error.message }); return; }
         const mode = body.mode ?? room.mode, terrain = body.terrain ?? room.terrain;
         if (!ruleModes.includes(mode) || !Array.isArray(terrain) || terrain.some(key => !terrainKinds.includes(key))
           || new Set(terrain).size !== terrain.length || (mode !== 'standard' && terrain.length)) {
@@ -1930,7 +1950,9 @@ export function createLocalServer(options = {}) {
         }
         room.mode = mode; room.terrain = [...terrain];
         if (body.players !== undefined) room.maxPlayers = body.players;
-        room.matchKind = matchKindForPlayers(room.maxPlayers);
+        if (JSON.stringify(room.teams ?? null) !== JSON.stringify(hasAllies(teams) ? teams : null)) for (const player of room.players) player.ready = false;
+        room.teams = hasAllies(teams) ? teams : null;
+        room.matchKind = matchKind(room.maxPlayers, room.teams);
         if (body.width === null && body.height === null) room.useDefaultMapSize = true;
         else if (body.width !== undefined || body.height !== undefined) room.useDefaultMapSize = false;
         if (room.useDefaultMapSize) {
@@ -2006,7 +2028,9 @@ export function createLocalServer(options = {}) {
         }
         clearRoomTimer(room);
         clearReconnectTimers(room);
+        const previousSeats = room.players.length;
         room.players = room.players.filter((player) => player.socket?.ws.readyState === WebSocket.OPEN);
+        if (room.players.length !== previousSeats) { room.teams = room.scenario?.map.teams ? [...room.scenario.map.teams] : null; room.matchKind = matchKind(room.maxPlayers, room.teams); }
         if (room.players.length === 0) {
           deleteRoom(room);
           sendJson(response, 409, { error: '房间已没有在线玩家' });

@@ -38,5 +38,5 @@ export function replayForRules(spec) {
     ...Object.fromEntries(terrainKinds.map(key => [key, spec[key] ?? []])),
     neutrals: [], neutralArmies: [], tunnels: [], strongholds: [], lights: [],
     modifiers: modeModifiers(spec.mode ?? 'standard'), usernames: players.map(i => `Player ${i}`),
-    stars: [], playerColors: players, teams: players, moves: [], afks: [], chats: [], generalTrades: [] };
+    stars: [], playerColors: players, teams: spec.teams ?? players, moves: [], afks: [], chats: [], generalTrades: [] };
 }

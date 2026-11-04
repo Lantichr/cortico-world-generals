@@ -4,11 +4,12 @@ import { Referee as StandardReferee } from './referee/referee.mjs';
 import { generateLocalMap, generateMultiMap } from './maps.mjs';
 import { citiesDiff, frameFromObservation, isSafeInteger, mapDiff } from './protocol.mjs';
 import { RulesEngine, VisionMap, replayForRules, modeModifiers, ruleModes, terrainKinds } from './rules-engine.mjs';
+import { hasAllies, normalizeTeams, matchKind } from '../../src/teams.ts';
 
 export class Referee extends StandardReferee {
   constructor(spec) {
     super(spec);
-    this.specialRules = spec.mode !== 'standard' && spec.mode !== undefined || terrainKinds.some(key => spec[key]?.length);
+    this.specialRules = hasAllies(spec.teams) || spec.mode !== 'standard' && spec.mode !== undefined || terrainKinds.some(key => spec[key]?.length);
     if (this.specialRules) {
       const replay = replayForRules(spec);
       this.engine = new RulesEngine(replay, { createMap: () => new VisionMap(spec.width, spec.height, replay.teams, replay.modifiers) });
@@ -24,6 +25,19 @@ export class Referee extends StandardReferee {
     }
     this.engine.recalculateScores();
   }
+  get winningTeam() {
+    if (!hasAllies(this.spec.teams)) return null;
+    const alive = this.alive.flatMap((live, i) => live ? [i] : []);
+    return alive.length && new Set(alive.map(i => this.spec.teams[i])).size === 1 ? this.spec.teams[alive[0]] : null;
+  }
+  get winner() {
+    if (!hasAllies(this.spec.teams)) return super.winner;
+    return this.winningTeam === null ? null : this.alive.findIndex((live, i) => live && this.spec.teams[i] === this.winningTeam);
+  }
+  get winners() {
+    if (!hasAllies(this.spec.teams)) return this.winner === null ? [] : [this.winner];
+    return this.winningTeam === null ? [] : this.spec.teams.flatMap((team, i) => team === this.winningTeam ? [i] : []);
+  }
   observe(player) {
     if (!this.specialRules) return super.observe(player);
     const e = this.engine, size = this.width * this.height;
@@ -34,7 +48,7 @@ export class Referee extends StandardReferee {
       armies: Array.from(serialized.slice(2, 2 + size)), terrain: Array.from(serialized.slice(2 + size, 2 + 2 * size)),
       cities: Array.from(e.cities).filter(visible), generals: Array.from(e.generals, i => i >= 0 && visible(i) ? i : -1),
       scores: Array.from(e.leaderboardScores, s => ({ i: s.i, total: s.total, tiles: s.tiles, dead: !!s.dead })),
-      teams: Array.from({ length: this.playerCount }, (_, i) => i), modifiers: modeModifiers(this.spec.mode ?? 'standard'),
+      teams: this.spec.teams ?? Array.from({ length: this.playerCount }, (_, i) => i), modifiers: modeModifiers(this.spec.mode ?? 'standard'),
       ...Object.fromEntries(terrainKinds.map(key => [key, [...(this.spec[key] ?? [])]])) };
   }
 }
@@ -85,7 +99,8 @@ export function normalizeMapSpec(value, players) {
   const size = width * height;
   const mode = value.mode ?? 'standard';
   if (!ruleModes.includes(mode)) throw new Error('unsupported rule mode');
-  for (const key of ['modifiers', 'tunnels', 'strongholds', 'lights', 'teams'])
+  const teams = normalizeTeams(value.teams, players);
+  for (const key of ['modifiers', 'tunnels', 'strongholds', 'lights'])
     if (value[key] != null) throw new Error(`unsupported map field ${key}`);
   if (size > 4096) throw new Error('map is too large');
   if (!Array.isArray(value.generals) || value.generals.length !== players) throw new Error('map must contain one general per player');
@@ -128,13 +143,13 @@ export function normalizeMapSpec(value, players) {
   if (new Set(initialTiles.map((tile) => tile.index)).size !== initialTiles.length) throw new Error('initial tiles must be distinct');
   return {
     id: typeof value.id === 'string' ? value.id : `local-${players}p-${width}x${height}`,
-    width, height, generals, mountains, cities, mode, ...(initialTiles.length ? { initialTiles } : {}),
+    width, height, generals, mountains, cities, mode, ...(hasAllies(teams) ? { teams } : {}), ...(initialTiles.length ? { initialTiles } : {}),
     ...Object.fromEntries(terrainKinds.filter(key => special[key].length).map(key => [key, special[key]])),
   };
 }
 
-export function createMapSpec(mapFactory, { seed, players, width = mapSizeForPlayers(players), height = mapSizeForPlayers(players), mode = 'standard', terrain = [] }) {
-  return normalizeMapSpec(mapFactory({ seed, players, width, height, size: width, mode, terrain }), players);
+export function createMapSpec(mapFactory, { seed, players, width = mapSizeForPlayers(players), height = mapSizeForPlayers(players), mode = 'standard', terrain = [], teams }) {
+  return normalizeMapSpec({ ...mapFactory({ seed, players, width, height, size: width, mode, terrain }), ...(teams ? { teams } : {}) }, players);
 }
 
 export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs, maxPlayers, matchKind = null, reconnectGraceMs = null, scenario = null }) {
@@ -145,7 +160,7 @@ export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs
     replay_id: replayId,
     usernames: players.map((player) => player.username),
     playerColors: players.map((_, index) => index),
-    teams: players.map((_, index) => index),
+    teams: mapSpec.teams ?? players.map((_, index) => index),
     width,
     height,
     turn: 1,
@@ -156,7 +171,7 @@ export function buildGameStart({ playerIndex, players, mapSpec, replayId, tickMs
       height,
       game_speed: tickMs / 1000,
       modifiers: modeModifiers(mapSpec.mode),
-      matchKind: matchKind ?? matchKindForPlayers(maxPlayers),
+      matchKind: matchKind ?? (hasAllies(mapSpec.teams) ? 'team' : matchKindForPlayers(maxPlayers)),
       mountain_density: 0.3,
       public: false,
       players: maxPlayers,
@@ -175,7 +190,7 @@ export function buildGameUpdate(referee, playerIndex, attackIndex) {
     cities_diff: citiesDiff(observation.cities),
     generals: observation.generals,
     scores: observation.scores.map((score) => ({ ...score })),
-    matchKind: matchKindForPlayers(referee.playerCount),
+    matchKind: matchKind(referee.playerCount, referee.spec.teams),
     attackIndex,
     ...Object.fromEntries(['swamps', 'deserts', 'lookouts', 'observatories', 'modifiers']
       .filter(key => observation[key] !== undefined).map(key => [key, [...observation[key]]])),

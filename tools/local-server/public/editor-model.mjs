@@ -9,8 +9,7 @@
  *
  * Seats are identified by their `map.generals` position (0-based). A draft may
  * hold unplaced seats (`null`) while it is being edited; only a complete draft
- * can be exported or applied. Teams are not represented: every seat is its own
- * team, which is the scenario schema the server accepts.
+ * can be exported or applied. Team assignments are preserved on import/export; the lobby edits random-map teams.
  */
 
 export const MIN_PLAYERS = 2;
@@ -152,7 +151,7 @@ export class EditorModel {
   get height() { return this.#draft.map.height; }
   get mode() { return this.#draft.map.mode; }
   get players() { return this.#draft.map.generals.length; }
-  get matchKind() { return matchKindForPlayers(this.players); }
+  get matchKind() { return this.#draft.map.teams && new Set(this.#draft.map.teams).size < this.players ? 'team' : matchKindForPlayers(this.players); }
   get revision() { return this.#revision; }
   get canUndo() { return this.#history.length > 0; }
   get canRedo() { return this.#future.length > 0; }
@@ -175,6 +174,7 @@ export class EditorModel {
         width: map.width,
         height: map.height,
         generals: [...map.generals],
+        ...(map.teams ? { teams: [...map.teams] } : {}),
         mountains: [...map.mountains],
         cities: map.cities.map((city) => ({ ...city })),
         initialTiles: map.initialTiles.map((tile) => ({ ...tile })),
@@ -385,6 +385,7 @@ export class EditorModel {
         { removals, from: current, to: players });
     }
     this.#mutate(() => {
+      delete this.#draft.map.teams;
       const generals = this.#draft.map.generals;
       if (players > current) {
         while (generals.length < players) generals.push(null);
@@ -663,6 +664,7 @@ export class EditorModel {
         width: map.width,
         height: map.height,
         generals: [...map.generals],
+        ...(map.teams ? { teams: [...map.teams] } : {}),
         mountains: [...map.mountains].sort(ascending),
         cities: map.cities.map((city) => ({ index: city.index, armies: city.armies })).sort((left, right) => left.index - right.index),
         mode: map.mode,
@@ -813,11 +815,12 @@ export function loadEditorScenario(scenario) {
     || map.width < MIN_MAP_SIZE || map.height < MIN_MAP_SIZE || map.width > MAX_MAP_SIZE || map.height > MAX_MAP_SIZE)
     throw new Error(`地图宽高必须是 ${MIN_MAP_SIZE}-${MAX_MAP_SIZE} 的整数`);
   if (map.width * map.height > MAX_CELLS) throw new Error(`地图不能超过 ${MAX_CELLS} 格`);
-  for (const key of ['modifiers', 'tunnels', 'strongholds', 'lights', 'teams'])
+  for (const key of ['modifiers', 'tunnels', 'strongholds', 'lights'])
     if (map[key] != null) throw new Error(`不支持地图字段 ${key}`);
   if (!Array.isArray(map.generals)) throw new Error('地图缺少 generals 数组');
   if (map.generals.length < MIN_PLAYERS || map.generals.length > MAX_PLAYERS)
     throw new Error(`地图必须包含 ${MIN_PLAYERS}-${MAX_PLAYERS} 个王城`);
+  if (map.teams != null && (!Array.isArray(map.teams) || map.teams.length !== map.generals.length || map.teams.some(team => !Number.isSafeInteger(team) || team < 0 || team > 31) || new Set(map.teams).size < 2)) throw new Error('分队必须与席位一一对应且至少有两个对立队伍');
   const generals = map.generals.map((index) => {
     if (index === null) return null;
     if (!Number.isSafeInteger(index)) throw new Error('generals 只能包含整数 index 或 null');
@@ -833,6 +836,7 @@ export function loadEditorScenario(scenario) {
       width: map.width,
       height: map.height,
       generals,
+      ...(map.teams ? { teams: [...map.teams] } : {}),
       mountains: readIndexList(map.mountains, 'mountains'),
       cities: readCities(map.cities),
       initialTiles: readInitialTiles(map.initialTiles),

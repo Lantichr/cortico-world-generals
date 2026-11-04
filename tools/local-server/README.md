@@ -4,8 +4,8 @@ Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`)
 
 只绑定 `127.0.0.1` 的 HTTP + Engine.IO 4 / Socket.IO 默认命名空间服务。规则结算由
 `referee/` 加载固定哈希的回放引擎；标准模式使用官方 31.4.3，
-特殊规则加载 `rules-engine.mjs` 固定哈希的官方 31.4.5 引擎与视野代码。支持 2–32 席 duel/FFA、
-动作队列、attackIndex、每人独立雾视野、回放和重开。
+特殊规则加载 `rules-engine.mjs` 固定哈希的官方 31.4.5 引擎与视野代码。支持 2–32 席 duel/FFA/团队局、
+动作队列、attackIndex、按队共享雾视野、回放和重开。
 
 ## 启动
 
@@ -46,7 +46,7 @@ node cli.mjs --port 3090 --tick-ms 500 --replay-dir ./data/replays
 
 断线重连：`--reconnect-grace-ms <n>`（程序化参数 `reconnectGraceMs`，默认 `30000`）内网络断开保留身份、席位和王城，游戏继续；该席位的动作队列和旧 `attackIndex` 待发全部丢弃，宽限期满才按既有投降规则结算，显式 `leave_game`/`cancel`/投降仍立即生效。同一 privateId 重连认领原 seat，补发 `game_start`、当前 `game_update`、`game_control`，不重开棋局或改比分；活连接重复身份仍拒绝。identity 不进入公开响应或日志。大厅断线同样保留席位并清除 ready，宽限期满移除。页面自动有限退避重连，先恢复快照再启用操作，清除旧待发队列；刷新可通过同 localStorage/sessionStorage 身份恢复。陪练同样自动重连，只用一个策略 worker，旧 inflight 响应用 generation 丢弃。运行中服务器进程重启后的恢复不在本版范围。
 
-人数：大厅人数支持 2–32；2 人为 `duel`，3 人及以上为 `ffa`，团队模式明确不支持。FFA 分类器只要求安全整数 >=2，`practice`/`createPolicy` 不设 32 人策略上限；服务器/引擎因 `1 << playerIndex` 的 32 位位掩码在 32 席处拒绝，超过 32 会返回明确平台错误，不把平台上限称为 FFA 策略限制。2/4 标准地图继续使用冻结生成器，其他人数使用确定性地图生成器，默认边长按人数增长；固定场景、RPC、赛事和界面使用同一个 `matchKind`。
+人数：大厅人数支持 2–32；2 人为 `duel`，3 人及以上为 `ffa`，分队包含同队玩家时为 `team`。大厅房主按席位输入 `1,1,2,2`；留空恢复各自为队。HTTP options 的 `teams` 为0起编号、长度等于席位数的数组，至少两个对立队伍。固定场景从map.teams读取分队，开局后不可变。随机地图大厅席位移除或重开时压缩席位会清除分队；固定场景保留其席位分队。FFA 分类器只要求安全整数 >=2，`practice`/`createPolicy` 不设 32 人策略上限；服务器/引擎因 `1 << playerIndex` 的 32 位位掩码在 32 席处拒绝，超过 32 会返回明确平台错误，不把平台上限称为 FFA 策略限制。2/4 标准地图继续使用冻结生成器，其他人数使用确定性地图生成器，默认边长按人数增长；团队局使用官方31.4.5结算和视野；友军普通格合兵后归出兵者，友军王城保持归属。个人淘汰不结束队伍，最后存活队伍获胜。回放与分支保留teams。当前陪练仍分别检查自身支持范围，city-half-1拒绝团队局。
 
 ## 独立陪练
 

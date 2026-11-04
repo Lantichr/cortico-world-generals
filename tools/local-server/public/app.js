@@ -644,6 +644,7 @@ function renderLobby() {
     tags.className = 'tags';
     if (player.index === state.ownerIndex) tags.append(tag('房主', 'host'));
     if (player.index === state.myIndex) tags.append(tag('我', 'self'));
+    if (lobby.options?.matchKind === 'team') tags.append(tag(`队${lobby.teams[player.index] + 1}`, 'team'));
     if (player.dead) tags.append(tag('已淘汰', 'dead'));
     else if (player.reserved) tags.append(tag('已保留', 'reserved'));
     else tags.append(tag(player.ready ? '已准备' : '未准备', player.ready ? 'ready' : ''));
@@ -652,7 +653,7 @@ function renderLobby() {
   }
   const count = players.length;
   const ready = force.length;
-  const kind = (lobby.options?.matchKind ?? (Number(lobby.playerCap) === 2 ? 'duel' : 'ffa')) === 'duel' ? '1v1' : 'FFA';
+  const kind = lobby.options?.matchKind === 'team' ? '团队' : (lobby.options?.matchKind ?? (Number(lobby.playerCap) === 2 ? 'duel' : 'ffa')) === 'duel' ? '1v1' : 'FFA';
   if (branch) {
     const slots = Number(lobby.playerCap) || count;
     const alive = liveSeats ? liveSeats.length : players.filter((player) => !player.dead).length;
@@ -678,6 +679,8 @@ function renderLobby() {
     if (window.document.activeElement !== element && (!state.settingsDirty || element.id === 'lobby-name-input')) element.value = value;
   };
   syncValue(playersSelect, String(lobby.playerCap ?? options.players ?? 2));
+  syncValue($('teams-input'), (options.localTeams ?? []).map(team => team + 1).join(','));
+  $('teams-input').disabled = !isHost || !!branch || !!scenario || state.leaving;
   syncValue($('mode-select'), options.localMode ?? 'standard');
   for (const key of ['lookouts', 'observatories', 'swamps', 'deserts']) {
     const input = $(`terrain-${key}`);
@@ -746,6 +749,7 @@ async function saveSettings() {
       : await postJson(`/api/rooms/${encodeURIComponent(ROOM)}/options`, {
         privateId: state.privateId,
         players: Number($('players-select').value),
+        teams: $('teams-input').value.trim() ? $('teams-input').value.split(/[,，]/).map(value => Number(value.trim()) - 1) : null,
         seed: Number($('seed-input').value),
         tickMs,
         mode: $('mode-select').value,
@@ -764,9 +768,10 @@ async function saveSettings() {
 function syncRoomSettings(room) {
   if (!state.lobby) return;
   state.lobby.playerCap = room.maxPlayers;
+  state.lobby.teams = room.teams ?? Array.from({ length: room.maxPlayers }, (_, i) => i);
   state.lobby.options = { ...state.lobby.options, players: room.maxPlayers, seed: room.seed, tickMs: room.tickMs,
     width: room.width, height: room.height, useDefaultMapSize: room.useDefaultMapSize, localScenario: room.scenario,
-    localMode: room.mode, localTerrain: room.terrain };
+    localMode: room.mode, localTerrain: room.terrain, localTeams: room.teams ?? null, matchKind: room.matchKind };
   renderLobby();
 }
 
@@ -1157,7 +1162,7 @@ function renderScores() {
     dot.style.background = playerColor(index);
     const label = document.createElement('span');
     label.className = 'score-name';
-    label.textContent = name || `玩家 ${index + 1}`;
+    label.textContent = (name || `玩家 ${index + 1}`) + (state.matchKind === 'team' ? ` · 队${state.teams[index] + 1}` : '');
     label.title = label.textContent;
     element.dataset.playerIndex = String(index + 1);
     element.title = `#${index + 1} ${label.textContent}`;
@@ -1440,7 +1445,7 @@ function renderResult() {
     else detail += ' · 你已被淘汰';
     if (!result.final) detail += '；对局仍在进行';
   } else if (result.kind === 'won') {
-    detail += ' · 你是最后的存活玩家';
+    detail += state.matchKind === 'team' ? ' · 你的队伍获胜' : ' · 你是最后的存活玩家';
   } else if (result.kind === 'aborted') {
     const reasons = {
       '1000_ticks_without_effective_moves': '连续 1000 回合没有有效移动',
@@ -1681,7 +1686,7 @@ $('random-seed').addEventListener('click', () => {
   $('seed-input').value = String(value);
   state.settingsDirty = true;
 });
-for (const id of ['players-select', 'seed-input', 'tick-input', 'width-input', 'height-input', 'map-size-auto', 'mode-select', 'terrain-lookouts', 'terrain-observatories', 'terrain-swamps', 'terrain-deserts']) {
+for (const id of ['teams-input', 'players-select', 'seed-input', 'tick-input', 'width-input', 'height-input', 'map-size-auto', 'mode-select', 'terrain-lookouts', 'terrain-observatories', 'terrain-swamps', 'terrain-deserts']) {
   $(id).addEventListener('input', () => { state.settingsDirty = true; });
 }
 $('mode-select').addEventListener('change', renderLobby);

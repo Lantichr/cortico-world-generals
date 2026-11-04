@@ -1,3 +1,4 @@
+import { hasAllies, matchKind } from '../../src/teams.ts';
 /**
  * Replay branch reconstruction for the local Generals server; integration owner is `server.mjs`.
  * A branch starts a new game from one live state of a finished record, not a second view.
@@ -42,11 +43,9 @@ function fail(code, message, details) {
 }
 
 function usesRulesEngine(mapSpec) {
-  return mapSpec.mode !== 'standard' || terrainKinds.some((key) => (mapSpec[key] ?? []).length > 0);
+  return hasAllies(mapSpec.teams) || mapSpec.mode !== 'standard' || terrainKinds.some((key) => (mapSpec[key] ?? []).length > 0);
 }
 
-/** Seat count decides the game type; a branch never downgrades a three-seat FFA to a duel. */
-const matchKindForSeats = (players) => (players === 2 ? 'duel' : 'ffa');
 
 function normalizeSpec(value, code) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(code, 'mapSpec must be an object');
@@ -140,7 +139,7 @@ function parseSeed(seed) {
   const mapSpec = normalizeSpec(seed.mapSpec, 'invalid_seed');
   const playerCount = mapSpec.generals.length;
   if (seed.playerCount !== playerCount) fail('invalid_seed', 'seed.playerCount does not match the map seats');
-  if (seed.matchKind !== matchKindForSeats(playerCount)) fail('invalid_seed', 'seed.matchKind does not match the seat count');
+  if (seed.matchKind !== matchKind(playerCount, mapSpec.teams)) fail('invalid_seed', 'seed.matchKind does not match the seat count');
   if (!Number.isSafeInteger(seed.turn) || seed.turn < 1) fail('invalid_seed', 'seed.turn must be a positive integer');
   if (typeof seed.sourceStateHash !== 'string' || !STATE_HASH.test(seed.sourceStateHash)) fail('invalid_seed', 'seed.sourceStateHash must be a sha256 hex digest');
   if (!Array.isArray(seed.prefix)) fail('invalid_seed', 'seed.prefix must be an array');
@@ -282,7 +281,7 @@ export function buildBranchSeed(record, frameIndex) {
     sourceReplayId: record.id,
     frameIndex,
     turn: referee.turn,
-    matchKind: matchKindForSeats(playerCount),
+    matchKind: matchKind(playerCount, mapSpec.teams),
     playerCount,
     mapSpec: sourceMapSpec,
     sourceStateHash: stateHash(referee.snapshot()),
