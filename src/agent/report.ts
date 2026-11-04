@@ -19,7 +19,7 @@ interface GeneralFact {
   lastSeen: { turn: number; armies: number | null } | null;
 }
 interface TargetFact extends Position {
-  roles: Array<'intent' | 'task' | 'neighbor'>;
+  roles: Array<'intent' | 'task' | 'requested' | 'neighbor'>;
   current: Pick<AgentTile, 'visible' | 'terrain' | 'owner' | 'armies' | 'city' | 'general' | 'tunnelLimit'>;
   lastSeen: (Omit<TargetFact['current'], 'visible'> & { turn: number }) | null;
 }
@@ -41,6 +41,7 @@ interface PolicyEstimate {
 
 /** Facts retain their observation turn; policy estimates and processing feedback have independent dates. */
 export interface StrategyBrief {
+  changes?: { sinceTurn: number | null; fields: string[] };
   backend?: AgentReport['backend'];
   execution?: { mode: string; phase: string; main: Position | null; allocatedTiles: number; basedOnTurn: number };
   focus?: { player: number | null; reason: string };
@@ -92,7 +93,7 @@ const position = (observation: AgentObservation | null, index: number | null): P
 const army = (tile: AgentTile): ArmyPosition => ({ x: tile.x, y: tile.y, armies: tile.armies });
 
 /** Only current intent/task targets and their four shared-edge neighbors are selected. */
-function targetFacts(observation: AgentObservation | null, status: AgentReport, decision: AgentReport['lastDecision']): TargetFact[] {
+function targetFacts(observation: AgentObservation | null, status: AgentReport, decision: AgentReport['lastDecision'], requested: readonly Position[]): TargetFact[] {
   if (!observation) return [];
   const roles = new Map<number, Set<TargetFact['roles'][number]>>();
   const add = (index: number, role: TargetFact['roles'][number]) => {
@@ -107,6 +108,11 @@ function targetFacts(observation: AgentObservation | null, status: AgentReport, 
     if (index !== null) add(index, 'intent');
   }
   if (decision?.task.target !== null && decision?.task.target !== undefined) add(decision.task.target, 'task');
+  for (const point of requested) {
+    if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y) || point.x < 0 || point.x >= observation.width
+      || point.y < 0 || point.y >= observation.height) throw new Error('invalid_requested_target');
+    add(point.y * observation.width + point.x, 'requested');
+  }
   for (const index of [...roles.keys()]) {
     const x = index % observation.width;
     if (x > 0) add(index - 1, 'neighbor');
@@ -203,7 +209,8 @@ function policyEstimate(observation: AgentObservation | null, decision: NonNulla
 }
 
 /** previous is the last published brief, so score deltas cover the whole reporting interval. */
-export function createStrategyBrief(observation: AgentObservation | null, status: AgentReport, previous?: StrategyBrief): StrategyBrief {
+export function createStrategyBrief(observation: AgentObservation | null, status: AgentReport, previous?: StrategyBrief,
+  requestedTargets: readonly Position[] = []): StrategyBrief {
   const current = observation?.gameId === status.gameId
     ? { ...observation, playerLifecycle: resolvePlayerLifecycles(observation) } : null;
   const decision = status.lastDecision?.gameId === status.gameId && status.lastDecision.controlEpoch === status.controlEpoch
@@ -234,7 +241,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
   const allGenerals = current ? enemyGenerals(current) : [];
   const generals = allGenerals.filter((general) => ranks.has(general.player)).sort((a, b) => ranks.get(a.player)! - ranks.get(b.player)!);
   const lifecycle = current?.playerLifecycle ?? [];
-  return { ...(ffa && decision?.focus ? { focus: { ...decision.focus } } : {}),
+  const report: StrategyBrief = { ...(ffa && decision?.focus ? { focus: { ...decision.focus } } : {}),
     ...(status.backend ? { backend: status.backend } : {}),
     ...(decision?.execution ? { execution: { mode: decision.execution.mode, phase: decision.execution.phase,
       main: position(current, decision.execution.mainTile), allocatedTiles: decision.execution.allocatedTiles,
@@ -259,7 +266,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
       ownForces: visible.filter((tile) => tile.owner === current!.playerIndex).slice(0, STRATEGY_BRIEF_LIMITS.forces).map(army),
       enemyForces: enemyForces
         .map((tile) => ({ ...army(tile), player: tile.owner! })),
-      enemyGenerals: generals, targetTiles: targetFacts(current, status, decision),
+      enemyGenerals: generals, targetTiles: targetFacts(current, status, decision, requestedTargets),
       ...(ffa ? { playerCounts: { active: lifecycle.filter((entry) => entry.status === 'active').length,
         inactive: lifecycle.filter((entry) => entry.status === 'inactive').length,
         eliminated: lifecycle.filter((entry) => entry.status === 'eliminated').length },
@@ -268,6 +275,48 @@ export function createStrategyBrief(observation: AgentObservation | null, status
     estimates: decision ? policyEstimate(current, decision) : null,
     recentOutcome: feedback ? { actionId: feedback.action.actionId, controlEpoch: feedback.action.controlEpoch,
       actionTurn: feedback.action.observedTurn, observedTurn: feedback.observedTurn, outcome: feedback.outcome } : null };
+  if (previous && previous.gameId === report.gameId && previous.controlEpoch === report.controlEpoch
+    && previous.playerIndex === report.playerIndex && (previous.turn ?? -1) <= (report.turn ?? -1)) {
+    const update = createStrategyUpdate(previous, report);
+    report.changes = { sinceTurn: previous.turn, fields: update ? [
+      ...Object.keys(update.fields), ...Object.keys(update.facts).map((key) => `facts.${key}`),
+    ] : [] };
+  }
+  return report;
+}
+
+export interface StrategyUpdate {
+  kind: 'strategy_update';
+  gameId: StrategyBrief['gameId'];
+  controlEpoch: number;
+  fromTurn: number | null;
+  turn: number | null;
+  reset: boolean;
+  fields: Record<string, unknown>;
+  facts: Partial<StrategyBrief['facts']>;
+}
+
+/** Carries displayed changes without inferring unseen moves or altering observation anchors. */
+export function createStrategyUpdate(previous: StrategyBrief, next: StrategyBrief): StrategyUpdate | null {
+  const reset = previous.gameId !== next.gameId || previous.controlEpoch !== next.controlEpoch
+    || previous.playerIndex !== next.playerIndex || (previous.turn ?? -1) > (next.turn ?? -1);
+  const fields: Record<string, unknown> = {}, facts: Partial<StrategyBrief['facts']> = {};
+  for (const key of ['playerIndex', 'phase', 'control', 'operatorPaused', 'operatorPauseLinked', 'backend',
+    'intent', 'currentTask', 'execution', 'estimates', 'recentOutcome', 'focus'] as const) {
+    if (reset || JSON.stringify(previous[key]) !== JSON.stringify(next[key])) fields[key] = next[key] ?? null;
+  }
+  for (const key of Object.keys(next.facts) as Array<keyof StrategyBrief['facts']>) {
+    if (key === 'basedOnTurn') continue;
+    // Publishing can change delta metadata without changing a public score.
+    const comparable = (brief: StrategyBrief) => key === 'scores'
+      ? brief.facts.scores.map(({ delta, ...score }) => score) : brief.facts[key];
+    if (reset || JSON.stringify(comparable(previous)) !== JSON.stringify(comparable(next))) {
+      Object.assign(facts, { [key]: structuredClone(next.facts[key]) });
+    }
+  }
+  if (!reset && next.turn === previous.turn && !Object.keys(fields).length && !Object.keys(facts).length) return null;
+  return { kind: 'strategy_update', gameId: next.gameId, controlEpoch: next.controlEpoch, fromTurn: reset ? null : previous.turn,
+    turn: next.turn, reset, fields: structuredClone(fields), facts };
 }
 
 /** Ordinary movement, force growth and repeated threats remain on the World's periodic report cadence. */

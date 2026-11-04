@@ -9,6 +9,8 @@ export interface Scenario {
   expected?: 'gather' | 'defend' | 'attack_general' | 'clear_intent' | 'reject';
   initialIntent?: (observation: AgentObservation) => Record<string, unknown>;
   beforeReply?: (arena: FfaArena, player: number) => void;
+  /** Operator-authored requirements remain independent of the S1 intent revision. */
+  operatorTask?: { instruction: string; targets?: Array<{ x: number; y: number }> };
 }
 
 function owned(arena: FfaArena, player: number, entries: Array<[number, number]>): void {

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { GeneralsAgent } from '../../src/agent/agent.ts';
 import type { AgentDecision, AgentObservation, AgentReport } from '../../src/agent/contracts.ts';
-import { createStrategyBrief, significantStrategyChange, type StrategyBrief } from '../../src/agent/report.ts';
+import { createStrategyBrief, createStrategyUpdate, significantStrategyChange, type StrategyBrief } from '../../src/agent/report.ts';
 import { IntentController } from '../../src/intent.ts';
 import type { FfaArena } from '../../tests/agent/ffa-arena.ts';
 import type { SuiteConfig } from './config.ts';
@@ -31,8 +31,10 @@ class Session {
   previousDelivered: StrategyBrief | null = null;
   closed = false;
   readonly tools: ReturnType<typeof createTools>;
+  readonly operatorTask: Scenario['operatorTask'];
 
   constructor(readonly arena: FfaArena, readonly player: number, readonly gameId: string, config: SuiteConfig, scenario: Scenario) {
+    this.operatorTask = structuredClone(scenario.operatorTask);
     this.agent = new GeneralsAgent(config);
     this.observe();
     if (scenario.initialIntent) this.intents.submit(scenario.initialIntent(this.observation), this.observation);
@@ -58,7 +60,10 @@ class Session {
       intent, supportedRules: 'standard_or_city_state_ffa', error: null, lastDecision: this.decision,
       pendingAction: null, lastFeedback: null };
   }
-  brief(): StrategyBrief { return createStrategyBrief(this.observation, this.status(), this.previousDelivered ?? undefined); }
+  brief(): StrategyBrief & { operatorTask?: string } {
+    return { ...createStrategyBrief(this.observation, this.status(), this.previousDelivered ?? undefined, this.operatorTask?.targets),
+      ...(this.operatorTask ? { operatorTask: this.operatorTask.instruction } : {}) };
+  }
   deliver(): StrategyBrief {
     const brief = this.brief();
     this.previousDelivered = brief;
@@ -115,6 +120,7 @@ export async function runCase(options: {
   };
   const cycle = async () => {
     const brief = session.deliver();
+    let lastPacket = brief;
     lastReportTurn = arena.turn;
     const messages: Message[] = [{ role: 'system', content: options.prompt }, { role: 'user', content: JSON.stringify(brief) }];
     emit('report', { brief });
@@ -172,6 +178,16 @@ export async function runCase(options: {
         }
         emit('tool', { callId: call.id, name: call.function.name, args, output, observedTurn, appliedTurn: arena.turn });
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(output) });
+        if (['generals_strategy_brief', 'generals_set_intent', 'generals_clear_intent'].includes(call.function.name) && !failed) {
+          lastPacket = output as StrategyBrief;
+        }
+      }
+      const next = session.brief(), update = createStrategyUpdate(lastPacket, next);
+      if (update) {
+        messages.push({ role: 'user', content: JSON.stringify(update) });
+        emit('strategy_update', { update });
+        session.previousDelivered = next;
+        lastPacket = next;
       }
     }
     emit('cycle_limit', { reason: result.modelCalls >= config.maxModelCalls ? 'model_calls' : 'tool_rounds' });

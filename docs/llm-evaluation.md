@@ -1,4 +1,4 @@
-Owner: `scripts/eval-llm.ts`
+Owner: `scripts/eval-llm.ts`, `scripts/llm-suite/runner.ts`, `scripts/llm-suite/scenarios.ts`
 
 # 独立 LLM 评测
 
@@ -128,6 +128,10 @@ CLI 可用 `--mode scripted|llm`、`--suite all|snapshots|games` 覆盖配置，
 ## S2 上下文及预算
 
 每局有独立的 S1、意图账本和对局标识。每轮 S2 对话以系统提示和最新压缩摘要重新开始，不累计前几轮对话；首包直接包含完整意图、约束与偏好，并提供意图/执行目标及四邻格事实；身份与执行状态各保留一份。详细决策、地图、其他格子历史与兵力排名仍可按需查询。系统提示复用 World 的战略意图、机制及策略段落。模型没有账号、房间或直接移动工具。
+
+场景可声明 `operatorTask: { instruction, targets? }`；instruction是操作者任务原文，每个S2新周期重新提供，不随意图替换、清除或到期删除。targets是显式提供的合法坐标，进入targetTiles且标为requested，不从任务文字猜坐标。任务只影响模型输入，不直接改写S1约束或策略；新案例没有旧任务。
+
+工具续轮保留首包与原始对话；在下次请求前，若报告相对模型已获的完整摘要发生变化，追加 `strategy_update`。它只携带变化的fields/facts和时间跨度，单独推进时钟也会报告；工具已返回同一完整状态时不再重复。分数仅delta元数据改变不触发变化。reset=true表示对局、控制版本、身份或时钟基线不连续，不能沿用旧锚点。超时、最大轮次和意图校验保持原规则。
 
 首次 S1 决策前，摘要的 `currentTask` 与 `estimates` 为 `null`；已有决策保留其依据 turn。
 

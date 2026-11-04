@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDecision, AgentObservation, AgentReport, StrategyIntent } from '../../src/agent/contracts.ts';
-import { createStrategyBrief, significantStrategyChange, STRATEGY_BRIEF_LIMITS } from '../../src/agent/report.ts';
+import { createStrategyBrief, createStrategyUpdate, significantStrategyChange, STRATEGY_BRIEF_LIMITS } from '../../src/agent/report.ts';
 
 function observation(): AgentObservation {
   const owners = [0, 0, 0, 0, 0, 1, 1, 1, 1, null];
@@ -27,6 +27,53 @@ function status(): AgentReport {
 }
 
 describe('Generals strategy brief', () => {
+  it('retains explicitly requested target facts after the active intent is cleared', () => {
+    const view = observation(), report = status();
+    report.lastDecision = null;
+    const target = { x: 4, y: 1 };
+    const brief = createStrategyBrief(view, report, undefined, [target]);
+    expect(brief.intent.active).toBeNull();
+    expect(brief.facts.targetTiles[0]).toMatchObject({ ...target, roles: ['requested'], current: { owner: null, city: false } });
+    expect(() => createStrategyBrief(view, report, undefined, [{ x: view.width, y: 0 }])).toThrow('invalid_requested_target');
+  });
+
+  it('reports ownership loss as a current change without copying old armies into fog', () => {
+    const view = observation(), report = status(), first = createStrategyBrief(view, report);
+    view.turn++;
+    Object.assign(view.tiles[2], { visible: false, terrain: -3, owner: null, armies: null, city: null, general: null, tunnelLimit: null });
+    const next = createStrategyBrief(view, report, first), update = createStrategyUpdate(first, next)!;
+    expect(next.changes?.sinceTurn).toBe(first.turn);
+    expect(next.changes?.fields).toContain('facts.targetTiles');
+    expect(update.facts.targetTiles?.find((tile) => tile.x === 2 && tile.y === 0)).toMatchObject({
+      current: { visible: false, armies: null, owner: null }, lastSeen: { turn: 100, armies: 30, owner: 0 },
+    });
+    expect(update.fields).not.toHaveProperty('intent');
+    expect(update).not.toHaveProperty('report');
+  });
+
+  it('suppresses unchanged updates and distinguishes clock advance from changed facts', () => {
+    const first = createStrategyBrief(observation(), status()), next = structuredClone(first);
+    next.facts.scores[0].delta = { sinceTurn: 90, total: 0, tiles: 0 };
+    expect(createStrategyUpdate(first, next)).toBeNull();
+    next.turn!++;
+    next.facts.basedOnTurn = next.turn;
+    expect(createStrategyUpdate(first, next)).toMatchObject({ fromTurn: first.turn, turn: next.turn, fields: {}, facts: {} });
+    next.intent.lastRevision++;
+    expect(createStrategyUpdate(first, next)?.fields.intent).toEqual(next.intent);
+    expect(first.intent.lastRevision).toBe(0);
+  });
+
+  it('resets update baselines at game, epoch, identity or backwards-clock boundaries', () => {
+    const first = createStrategyBrief(observation(), status());
+    for (const next of [{ ...first, gameId: 'next-game' }, { ...first, controlEpoch: first.controlEpoch + 1 },
+      { ...first, playerIndex: 1 }, { ...first, turn: first.turn! - 1 }]) {
+      const update = createStrategyUpdate(first, next)!;
+      expect(update).toMatchObject({ reset: true, fromTurn: null, gameId: next.gameId, controlEpoch: next.controlEpoch });
+      expect(update.facts.home).toEqual(next.facts.home);
+      expect(update.fields.intent).toEqual(next.intent);
+    }
+  });
+
   it('exposes complete replacement fields once without copying rationale or game anchors', () => {
     const view = observation(), report = status();
     report.intent.active = { gameId: view.gameId, controlEpoch: view.controlEpoch, revision: 2,

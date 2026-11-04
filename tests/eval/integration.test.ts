@@ -8,6 +8,7 @@ import { suitePrompt } from '../../scripts/llm-suite/prompt.ts';
 import { createHttpModel } from '../../scripts/llm-suite/provider.ts';
 import { runCase } from '../../scripts/llm-suite/runner.ts';
 import { snapshotScenarios } from '../../scripts/llm-suite/scenarios.ts';
+import type { FfaArena } from '../agent/ffa-arena.ts';
 
 type Protocol = 'chat_completions' | 'responses' | 'gemini_interactions';
 type WireItem = { role?: string; type?: string; content?: string | Array<{ type: string; text: string }>;
@@ -56,6 +57,11 @@ describe('standalone HTTP-to-S1 integration', () => {
         const items = body[protocol === 'chat_completions' ? 'messages' : 'input'] as WireItem[];
         const brief = JSON.parse(itemContent(items.find((item) => item.role === 'user' || item.type === 'user_input')!)) as StrategyBrief;
         expect(brief.playerIndex).toBe(0);
+        if (requests.length > 1) {
+          const update = items.filter((item) => item.role === 'user' || item.type === 'user_input')
+            .map((item) => JSON.parse(itemContent(item))).find((item) => item.kind === 'strategy_update');
+          expect(update).toMatchObject({ gameId: brief.gameId, fromTurn: brief.turn, turn: brief.turn! + 1, reset: false });
+        }
         if (protocol === 'gemini_interactions') {
           expect(body.store).toBe(false);
           expect(body.generation_config).toMatchObject({ max_output_tokens: 400, thinking_level: 'low' });
@@ -92,7 +98,7 @@ describe('standalone HTTP-to-S1 integration', () => {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     try {
-      const scenario = { ...snapshotScenarios()[0], create() {
+      const scenario = { ...snapshotScenarios()[0], beforeReply(arena: FfaArena) { arena.step(arena.alive.map(() => null)); }, create() {
         const setup = snapshotScenarios()[0].create();
         // The public total includes another garrison, so this exact hidden count is not a public score.
         Object.assign(setup.arena.cells[97], { owner: 2, armies: hiddenArmies });
@@ -120,7 +126,7 @@ describe('standalone HTTP-to-S1 integration', () => {
       expect(result.rejectedIntents).toBe(0);
       expect(result.inputTokens).toBe(requests.length * tokens.input);
       expect(result.outputTokens).toBe(requests.length * (tokens.output + (protocol === 'gemini_interactions' ? tokens.thought : 0)));
-      expect(result.elapsedTurns).toBe(config.snapshotTurns);
+      expect(result.elapsedTurns).toBe(config.snapshotTurns + 1);
       expect(result.invalidMoves).toBe(0);
       expect(result.s1Moves).toBeGreaterThan(0);
       const actions = events.filter((event) => event.kind === 'arena_applied');

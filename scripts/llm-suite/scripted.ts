@@ -5,8 +5,8 @@ import type { ModelClient } from './provider.ts';
 export function createScriptedModel(): ModelClient {
   return { async complete(messages) {
     const usage = { inputTokens: 0, outputTokens: 0 };
-    if (messages.at(-1)?.role === 'tool') return { message: { role: 'assistant', content: '本轮判断结束。' }, usage };
-    const brief = JSON.parse([...messages].reverse().find((message) => message.role === 'user')!.content!) as StrategyBrief;
+    if (messages.some((message) => message.role === 'tool')) return { message: { role: 'assistant', content: '本轮判断结束。' }, usage };
+    const brief = JSON.parse(messages.find((message) => message.role === 'user')!.content!) as StrategyBrief;
     const anchor = { gameId: brief.gameId, controlEpoch: brief.controlEpoch, revision: brief.intent.lastRevision + 1 };
     let name = 'generals_set_intent';
     let args: Record<string, unknown>;

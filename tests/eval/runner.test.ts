@@ -22,6 +22,69 @@ const intentReply = (messages: Message[], extra: Record<string, unknown> = {}): 
 };
 
 describe('standalone S1/S2 runner', () => {
+  it('carries operator requirements across expiry, clear and replacement without leaking into a new case', async () => {
+    const instruction = '王城持续留3兵至turn100；紧急任务结束后恢复集兵。';
+    const scenario = { ...gameScenarios()[0], operatorTask: { instruction, targets: [{ x: 0, y: 0 }] } };
+    const packets: any[] = [], events: Array<Record<string, any>> = [];
+    const result = await runCase({ scenario, kind: 'game', variant: 'llm', repetition: 1, gameId: 'persistent-task',
+      config: { ...config, maxTurns: 16, maxModelCalls: 6, reportIntervalTurns: 5, minReportTurns: 5 }, prompt: suitePrompt(),
+      model: { async complete(messages) {
+        if (messages.some((message) => message.role === 'tool')) return text;
+        const packet = brief(messages); packets.push(packet);
+        expect(packet.operatorTask).toBe(instruction);
+        expect(packet.facts.targetTiles.find((tile: any) => tile.roles.includes('requested')).current.owner).toBe(packet.playerIndex);
+        if (packets.length === 2) {
+          expect(packet.intent.status).toBe('expired');
+          return { ...text, message: { role: 'assistant', tool_calls: [{ id: 'clear', type: 'function', function: {
+            name: 'generals_clear_intent', arguments: JSON.stringify({ gameId: packet.gameId,
+              controlEpoch: packet.controlEpoch, revision: packet.intent.lastRevision + 1 }),
+          } }] } };
+        }
+        if (packets.length === 3) expect(packet.intent.status).toBe('cancelled');
+        return intentReply(messages, { expiresTurn: packet.turn + (packets.length === 1 ? 2 : 100),
+          goal: { kind: 'gather', target: { x: 0, y: 0 } },
+          constraints: { reserves: [{ tile: { x: 0, y: 0 }, armies: 3 }] } });
+      } }, log(event) {
+        events.push(structuredClone(event));
+        if (event.kind === 'report') scenario.operatorTask.instruction = 'external fixture mutation';
+      } });
+    expect(packets).toHaveLength(3);
+    expect(result.acceptedIntents).toBe(2);
+    expect(result.clearedIntents).toBe(1);
+    expect(result.finalIntent.active?.goal.kind).toBe('gather');
+    expect(result.invalidMoves).toBe(0);
+    const nextPackets: any[] = [];
+    await runCase({ scenario: gameScenarios()[0], kind: 'snapshot', variant: 'llm', repetition: 1,
+      gameId: 'separate-case', config, prompt: '', model: { async complete(messages) { nextPackets.push(brief(messages)); return text; } } });
+    expect(nextPackets[0]).not.toHaveProperty('operatorTask');
+  });
+
+  it('feeds frontier changes before the next tool round and lets S2 select a new owned target', async () => {
+    const scenario = { ...snapshotScenarios().find((scenario) => scenario.beforeReply)!,
+      operatorTask: { instruction: '前线失守时改守王城。', targets: [{ x: 1, y: 1 }] } };
+    const events: Array<Record<string, any>> = [];
+    let calls = 0;
+    const result = await runCase({ scenario, kind: 'snapshot', variant: 'llm', repetition: 1,
+      gameId: 'frontier-update', config, prompt: suitePrompt(), model: { async complete(messages) {
+        calls++;
+        if (calls === 1) return { ...text, message: { role: 'assistant', tool_calls: [{ id: 'inspect', type: 'function',
+          function: { name: 'generals_inspect_tiles', arguments: JSON.stringify({ tiles: [{ x: 1, y: 1 }] }) } }] } };
+        if (calls > 2) return text;
+        const update = JSON.parse(messages.at(-1)!.content!);
+        expect(update.kind).toBe('strategy_update');
+        expect(update.turn).toBeGreaterThan(update.fromTurn);
+        expect(update.fields.intent.status).toBe('invalidated');
+        expect(update.facts.targetTiles.find((tile: any) => tile.x === 1 && tile.y === 1).current.owner).not.toBe(brief(messages).playerIndex);
+        return intentReply(messages, { basedOnTurn: update.turn, revision: update.fields.intent.lastRevision + 1,
+          goal: { kind: 'defend', target: { x: 0, y: 0 } } });
+      } }, log: (event) => events.push(structuredClone(event)) });
+    expect(result.acceptedIntents).toBe(1);
+    expect(result.rejectedIntents).toBe(0);
+    expect(result.finalIntent.active?.goal).toEqual({ kind: 'defend', target: { x: 0, y: 0 } });
+    expect(events.filter((event) => event.kind === 'strategy_update')).toHaveLength(1);
+    expect(result.invalidMoves).toBe(0);
+  });
+
   it('replaces an intent from the initial complete brief without status or map queries', async () => {
     const events: Array<Record<string, any>> = [];
     const scenario = { ...snapshotScenarios()[0], initialIntent(view: any) {
@@ -32,7 +95,7 @@ describe('standalone S1/S2 runner', () => {
     } };
     const result = await runCase({ scenario, kind: 'snapshot', variant: 'llm', repetition: 1,
       gameId: 'complete-packet', config, prompt: suitePrompt(), model: { async complete(messages) {
-        if (messages.at(-1)?.role === 'tool') return text;
+        if (messages.some((message) => message.role === 'tool')) return text;
         const packet = brief(messages), active = packet.intent.active;
         expect(packet.completeState).toBeUndefined();
         expect(packet.facts.targetTiles.find((tile: any) => tile.x === 1 && tile.y === 0).current.owner).toBe(packet.playerIndex);
@@ -63,7 +126,7 @@ describe('standalone S1/S2 runner', () => {
     const result = await runCase({ scenario: snapshotScenarios().find((scenario) => scenario.beforeReply)!,
       kind: 'snapshot', variant: 'llm', repetition: 1, gameId: 'ownership', config, prompt: '', model: {
         async complete(messages) {
-          return messages.at(-1)?.role === 'tool' ? text : intentReply(messages, { goal: brief(messages).intent.active.goal });
+          return messages.some((message) => message.role === 'tool') ? text : intentReply(messages, { goal: brief(messages).intent.active.goal });
         },
       } });
     expect(result.boundaryRejected).toBe(true);
@@ -79,7 +142,7 @@ describe('standalone S1/S2 runner', () => {
     let initial: Message[] = [];
     let outstanding = 0, maxOutstanding = 0;
     const model: ModelClient = { async complete(messages) {
-      if (messages.at(-1)?.role === 'tool') return text;
+      if (messages.some((message) => message.role === 'tool')) return text;
       initial = structuredClone(messages);
       outstanding++; maxOutstanding = Math.max(maxOutstanding, outstanding);
       const reply = await new Promise<Reply>((resolve) => { resolveReply = resolve; });
@@ -119,7 +182,7 @@ describe('standalone S1/S2 runner', () => {
     let release: ((value: Reply) => void) | undefined, request: Message[] = [];
     const result = await runCase({ scenario: gameScenarios()[0], kind: 'game', variant: 'llm', repetition: 1,
       gameId: 'expired', config, prompt: '', model: { complete(messages) {
-        if (messages.at(-1)?.role === 'tool') return Promise.resolve(text);
+        if (messages.some((message) => message.role === 'tool')) return Promise.resolve(text);
         request = messages;
         return new Promise((resolve) => { release = resolve; });
       } }, log(event) {
@@ -209,7 +272,7 @@ describe('standalone S1/S2 runner', () => {
     const decisions: Array<Record<string, any>> = [];
     const result = await runCase({ scenario: snapshotScenarios()[0], kind: 'snapshot', variant: 'llm', repetition: 1,
       gameId: 'first-frame', config: { ...config, snapshotTurns: 1 }, prompt: '',
-      model: { async complete(messages) { return messages.at(-1)?.role === 'tool' ? text : intentReply(messages); } },
+      model: { async complete(messages) { return messages.some((message) => message.role === 'tool') ? text : intentReply(messages); } },
       log: (event) => { if (event.kind === 'arena_applied') decisions.push(structuredClone(event)); } });
     expect(result.acceptedIntents).toBe(1);
     expect(decisions).toHaveLength(1);
