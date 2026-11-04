@@ -2,8 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { teamPlanningView } from '../../src/agent/team-policy.ts';
 import { IntentController } from '../../src/intent.ts';
 import { FfaArena } from './ffa-arena.ts';
+import { GeneralsAgent } from '../../src/agent/agent.ts';
 
 describe('self-only team planning', () => {
+  it('keeps internal route exclusions outside the public ledger and accepts the first S2 revision', () => {
+    const arena = new FfaArena(7, 7, [0, 6, 48]);
+    arena.cells[0].armies = 20;
+    Object.assign(arena.cells[7], { owner: 0, armies: 40 });
+    const agent = new GeneralsAgent({ maxSearchNodes: 4000, decisionBudgetMs: 100 });
+    const controller = new IntentController();
+    const initial = { ...arena.observe(0), teams: [0, 0, 1] };
+    agent.decide(initial);
+    controller.feedback(agent.getStrategyFeedback());
+    expect(controller.snapshot().active).toBeNull();
+    arena.step([null, null, null]);
+    const view = { ...arena.observe(0), teams: [0, 0, 1] };
+    controller.submit({ gameId: view.gameId, controlEpoch: view.controlEpoch, revision: controller.snapshot().lastRevision + 1,
+      basedOnTurn: view.turn, expiresTurn: view.turn + 50, goal: { kind: 'gather', target: { x: 0, y: 0 } }, constraints: {} }, view);
+    const decision = agent.decide(view, controller.snapshot().active);
+    controller.feedback(agent.getStrategyFeedback());
+    expect(controller.snapshot().active?.revision).toBe(1);
+    expect(agent.getStrategyFeedback()?.revision).toBe(1);
+    expect(decision.task.kind).toBe('gather');
+  });
   it('passes the original observation and intent through by identity in non-team games', () => {
     const o = new FfaArena(5, 5, [0, 24]).observe(0);
     expect(teamPlanningView(o).observation).toBe(o);
@@ -26,9 +47,9 @@ describe('self-only team planning', () => {
     expect(projected.observation.teams).toBeUndefined();
     expect(raw).toEqual(before);
     const controller = new IntentController();
-    expect(() => controller.submit({ ...projected.intent, goal: { kind: 'attack_general', player: 1 }, constraints: {} }, raw))
+    expect(() => controller.submit({ ...projected.intent, revision: 1, goal: { kind: 'attack_general', player: 1 }, constraints: {} }, raw))
       .toThrow('intent_target_player_is_ally');
-    expect(() => controller.submit({ ...projected.intent, goal: { kind: 'capture_city', target: { x: 1, y: 0 } }, constraints: {} }, raw))
+    expect(() => controller.submit({ ...projected.intent, revision: 1, goal: { kind: 'capture_city', target: { x: 1, y: 0 } }, constraints: {} }, raw))
       .toThrow('intent_target_city_is_ally');
   });
 });

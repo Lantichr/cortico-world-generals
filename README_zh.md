@@ -14,7 +14,7 @@ Owner: [`src/definition.ts`](src/definition.ts)、[`src/config.ts`](src/config.t
 
 - 支持 World API 6 的 Cortico 宿主，Node.js 22.15 或更新版本。
 - Bot Server 的私有账号标识，且可连接 `botws.generals.io`。
-- 使用 S1 时，房间为常规或 City-State 的 1v1 / FFA，无正式组队。
+- 默认 city-half-1 不支持团队局；legacy 可参与标准或 City-State 团队局，仅调动自己的兵，不主动向队友送兵或防守队友王城。
 - 默认 city-half-1 后端需要 Python 3.10+，无需 pip 依赖。
 
 World id 为 `generals`，宿主不能包含同 id 的内建注册，仅设 `enabled=false` 无法解除冲突。使用 World API 5 的宿主需先升级到 API 6 再安装本包。迁移步骤见[兼容说明](docs/host-compatibility.md)；保留 `worlds.generals` 配置、部署 `.env` 与 Memory。
@@ -70,7 +70,7 @@ Python 配置、状态字段与迁移方法见 [city-half-1 接入说明](docs/c
 
 ## 能力边界
 
-- 默认玩法为 S2 指挥 S1，每局需显式调用 `generals_start_agent`；委托前状态为 `manual`。S1 支持已确认的常规与 City-State 的 1v1 / FFA；默认的 city-half-1 后端还接受不带 modifier 的 Lookout/Observatory、Swamp 与 Desert，以及单独选择的 Leapfrog 或 Defection。modifier 组合、其他不支持的规则、队友转移或隧道会停止自主控制。
+- 默认玩法为 S2 指挥 S1，每局需显式调用 `generals_start_agent`；委托前状态为 `manual`。S1 支持已确认的常规与 City-State 的 1v1 / FFA，legacy 另支持上述团队兼容。默认的 city-half-1 后端还接受不带 modifier 的 Lookout/Observatory、Swamp 与 Desert，以及单独选择的 Leapfrog 或 Defection；团队、modifier 组合、其他不支持的规则或隧道会停止其自主控制。
 - 未接入可选暂停联动时，宿主全局暂停不会停止 S1。用 `generals_stop_agent` 撤销委托并请求清队列，或停用 World。远端对局继续，已处理的移动不能撤回。
 - 断线不自动重连。重启 World 不恢复房间、开始票、委托或战略意图。
 - 当前事实、最后可见事实和策略估计分开记录；不会根据历史数据刷新迷雾兵力。

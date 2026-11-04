@@ -20,7 +20,8 @@ export function teamPlanningView(observation: AgentObservation, inputIntent?: St
   const avoid = new Map((active?.constraints.avoidTiles ?? []).map(point => [point.y * observation.width + point.x, point]));
   for (const tile of excluded) avoid.set(tile.index, { x: tile.x, y: tile.y });
   const intent: StrategyIntent = active ? { ...active, constraints: { ...active.constraints, avoidTiles: [...avoid.values()] } }
-    : { gameId: observation.gameId, controlEpoch: observation.controlEpoch, revision: 1, basedOnTurn: observation.turn,
+    // Public intent revisions start at one; zero cannot collide with the first S2 submission.
+    : { gameId: observation.gameId, controlEpoch: observation.controlEpoch, revision: 0, basedOnTurn: observation.turn,
       expiresTurn: Number.MAX_SAFE_INTEGER, goal: { kind: 'auto' }, constraints: { avoidTiles: [...avoid.values()] } };
   return { observation: { ...observation, teams: undefined, tiles: observation.tiles.map(exclude),
     history: observation.history.map(tile => tile ? exclude(tile) : null),
