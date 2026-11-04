@@ -12,7 +12,7 @@ export function suitePrompt(): string {
   const intent = section('S2 战略意图').split('\n\n');
   intent.splice(1, 1);
   return [
-    '你是 generals 本地裁判对局的 S2，S1 已获委托并独立行动。只使用提供的工具选择战略；允许保留有效意图或不改动。每轮仅收到最新摘要，完整意图可按需查询。',
+    '你是 generals 本地裁判对局的 S2，S1 已获委托并独立行动。只使用提供的工具选择战略；允许保留有效意图或不改动。首包包含完整活动意图、约束、偏好及目标事实；已有事实无需重复查询，缺少必要事实时再查询。',
     '本套件没有账号、房间、聊天或直接移动工具。实时模式中等待回复时游戏继续；工具按执行时的当前观测校验。历史事实保留日期，策略估计不是已确认事实。工具错误需要依据新事实处理。',
     intent.join('\n\n'), section('判断局势与选择目标'), section('基础机制'),
     ...section('按需查询与事实边界').split('\n\n').filter((paragraph) => paragraph.startsWith('grid ') || paragraph.startsWith('generals_inspect_tiles ') || paragraph.startsWith('raw/compact ')),

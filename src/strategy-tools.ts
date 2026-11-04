@@ -1,0 +1,6 @@
+/** Shared descriptions for the World and standalone S2 tools. */
+export const STRATEGY_TOOL_DESCRIPTIONS = {
+  strategyBrief: 'Read current strategic facts, complete active goal, constraints and preferences, revision anchors, dated execution and target tiles with four-neighbor facts. The initial strategy report contains the same fields; query only for missing or newer facts. Fog history and S1 estimates are dated separately. S1 continues acting during replies.',
+  agentStatus: 'Read detailed S1 control, the complete intent ledger, decision, pending action and feedback. Query when the strategic report lacks required execution detail or newer state is needed; reading status is not a prerequisite for replacing an intent.',
+  setIntent: 'Give autonomous S1 a complete replacement goal and hard constraints. Use observed gameId/controlEpoch, increase revision beyond intent.lastRevision, and set basedOnTurn to the facts actually used. expiresTurn is exclusive. constraints is required, including {} when empty. Rejections preserve the active intent. Acceptance registers the intent for subsequent decisions, not completed movement. Read the receipt; continue only to correct an error or check necessary new facts.',
+} as const;

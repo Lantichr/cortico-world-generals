@@ -22,6 +22,30 @@ const intentReply = (messages: Message[], extra: Record<string, unknown> = {}): 
 };
 
 describe('standalone S1/S2 runner', () => {
+  it('replaces an intent from the initial complete brief without status or map queries', async () => {
+    const events: Array<Record<string, any>> = [];
+    const scenario = { ...snapshotScenarios()[0], initialIntent(view: any) {
+      return { gameId: view.gameId, controlEpoch: view.controlEpoch, revision: 1, basedOnTurn: view.turn,
+        expiresTurn: view.turn + 100, goal: { kind: 'gather', target: { x: 1, y: 0 } },
+        constraints: { reserves: [{ tile: { x: 0, y: 0 }, armies: 10 }] },
+        preferences: { emphasis: 'economy', risk: 'normal' } };
+    } };
+    const result = await runCase({ scenario, kind: 'snapshot', variant: 'llm', repetition: 1,
+      gameId: 'complete-packet', config, prompt: suitePrompt(), model: { async complete(messages) {
+        if (messages.at(-1)?.role === 'tool') return text;
+        const packet = brief(messages), active = packet.intent.active;
+        expect(packet.completeState).toBeUndefined();
+        expect(packet.facts.targetTiles.find((tile: any) => tile.x === 1 && tile.y === 0).current.owner).toBe(packet.playerIndex);
+        return intentReply(messages, { constraints: active.constraints, preferences: active.preferences });
+      } }, log: (event) => events.push(structuredClone(event)) });
+    expect(result.acceptedIntents).toBe(1);
+    expect(result.rejectedIntents).toBe(0);
+    expect(result.finalIntent.active?.constraints.reserves).toEqual([{ tile: { x: 0, y: 0 }, armies: 10 }]);
+    expect(result.finalIntent.active?.preferences?.emphasis).toBe('economy');
+    expect(events.filter((event) => event.kind === 'tool').map((event) => event.name)).toEqual(['generals_set_intent']);
+    expect(result.invalidMoves).toBe(0);
+  });
+
   it('runs all six snapshots with scripted S2 and releases the held rally', async () => {
     const results = [];
     for (const scenario of snapshotScenarios()) results.push(await runCase({ scenario, kind: 'snapshot', variant: 'scripted',

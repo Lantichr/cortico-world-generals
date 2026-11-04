@@ -21,7 +21,7 @@ export const STRATEGY_INTENT_PROPERTIES = {
       required: ['kind', 'target'], additionalProperties: false },
     { type: 'object', properties: { kind: { type: 'string', enum: ['attack_general'] }, player: { type: 'integer', minimum: 0 } },
       required: ['kind', 'player'], additionalProperties: false },
-  ], description: '目标由S1核对当前事实、选择路径；完成目标后约束保留至清除或到期。' },
+  ], description: 'auto/expand不带target；capture_city指向已知城市；gather/defend指向当前己方格；scout指向侦察格；attack_general指定敌方player，未知敌将位置时先侦察。S1选择路径，完成后约束保留至清除或到期。' },
   constraints: { type: 'object', properties: {
     reserves: { type: 'array', maxItems: STRATEGY_INTENT_LIMITS.reserves, items: {
       type: 'object', properties: { tile: coordinateSchema, armies: { type: 'integer', minimum: 0 } },
@@ -29,7 +29,7 @@ export const STRATEGY_INTENT_PROPERTIES = {
     }, description: '指定格出兵后至少留下的兵量；不是立即补足要求。提交时格子必须当前归己方。' },
     avoidTiles: { type: 'array', maxItems: STRATEGY_INTENT_LIMITS.avoidTiles, items: coordinateSchema,
       description: '路线不得使用的格子，包含起点；紧急防守也不静默违反。' },
-  }, additionalProperties: false },
+  }, additionalProperties: false, description: '必填；没有硬约束时写{}。完整替换旧约束，仍需要的留兵和禁行格必须再次写入。' },
   preferences: { type: 'object', properties: {
     emphasis: { type: 'string', enum: ['balanced', 'economy', 'pressure', 'information'] },
     risk: { type: 'string', enum: ['low', 'normal', 'high'] },

@@ -1,3 +1,4 @@
+import { STRATEGY_TOOL_DESCRIPTIONS } from './strategy-tools.ts';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import type { World, WorldHost, WorldWebUiDecl, ToolDef, ToolTag } from 'cortico/core/types.ts';
@@ -278,9 +279,9 @@ export class GeneralsWorld implements World {
         this.reportAgent(true);
         return { ...this.agentStatus(), clearRequested };
       }),
-      tool('agent_status', 'Read configured S1 backend and method, control, game id, control epoch, active intent, revision ledger, intent outcome, current decision and backend execution state, search cost, pending action and observed feedback. Predictions are separate from server processing and map changes. Use strategy_brief for a compressed strategic view.', ['read'], {}, [], () => this.agentStatus()),
-      tool('strategy_brief', 'Read a compressed current strategic report: intent and revision anchors, constraint counts, public scores and dated changes, own cities, largest visible forces, general sightings, task, conditional estimates and last action feedback. Read agent_status for the complete intent before replacing constraints. No full map or search tree. Historical armies remain dated history. S1 keeps acting while S2 thinks.', ['read'], {}, [], () => this.strategyBrief()),
-      tool('set_intent', 'Give autonomous S1 a versioned strategic goal, hard departure reserves and excluded route tiles, with optional preferences. Copy gameId/controlEpoch/turn and intent.lastRevision from a fresh strategy_brief. Set basedOnTurn to the observed turn and increase revision; expiresTurn is exclusive. Rejected requests preserve the active intent. Accepted changes apply to subsequent decisions; already sent actions cannot be recalled. Emergency tactics may preempt the goal within its hard constraints. Completion retains constraints until clear or expiry.', ['act'], STRATEGY_INTENT_PROPERTIES,
+      tool('agent_status', STRATEGY_TOOL_DESCRIPTIONS.agentStatus, ['read'], {}, [], () => this.agentStatus()),
+      tool('strategy_brief', STRATEGY_TOOL_DESCRIPTIONS.strategyBrief, ['read'], {}, [], () => this.strategyBrief()),
+      tool('set_intent', STRATEGY_TOOL_DESCRIPTIONS.setIntent, ['act'], STRATEGY_INTENT_PROPERTIES,
         ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints'], (args) => {
           const observation = this.intentObservation();
           if (this.operatorPaused) throw new Error('Operator paused strategy changes');

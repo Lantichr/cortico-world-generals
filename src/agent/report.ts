@@ -1,4 +1,4 @@
-import type { AgentObservation, AgentPlayerLifecycle, AgentReport, AgentTaskKind, AgentTile, StrategyGoal } from './contracts.ts';
+import type { AgentObservation, AgentPlayerLifecycle, AgentReport, AgentTaskKind, AgentTile, StrategyIntent } from './contracts.ts';
 import { knownGeneralIndex, playerLifecycle, resolvePlayerLifecycles } from './lifecycle.ts';
 
 export const STRATEGY_BRIEF_LIMITS = { forces: 3, players: 8, enemyPlayers: 6, reasonCodeLength: 64 } as const;
@@ -17,6 +17,11 @@ interface GeneralFact {
   knownPosition: Position;
   currentArmies: number | null;
   lastSeen: { turn: number; armies: number | null } | null;
+}
+interface TargetFact extends Position {
+  roles: Array<'intent' | 'task' | 'neighbor'>;
+  current: Pick<AgentTile, 'visible' | 'terrain' | 'owner' | 'armies' | 'city' | 'general' | 'tunnelLimit'>;
+  lastSeen: (Omit<TargetFact['current'], 'visible'> & { turn: number }) | null;
 }
 interface PolicyEstimate {
   strategicGeneralPlayers?: number[];
@@ -50,7 +55,7 @@ export interface StrategyBrief {
   intent: {
     status: AgentReport['intent']['status'];
     reasonCode: string | null;
-    active: { revision: number; goal: StrategyGoal; expiresTurn: number; reserves: number; avoidTiles: number } | null;
+    active: Omit<StrategyIntent, 'gameId' | 'controlEpoch' | 'rationale'> | null;
     lastRevision: number;
     lastRejection: { revision: number | null; reasonCode: string; atTurn: number | null } | null;
   };
@@ -64,6 +69,7 @@ export interface StrategyBrief {
     ownForces: ArmyPosition[];
     enemyForces: Array<ArmyPosition & { player: number }>;
     enemyGenerals: GeneralFact[];
+    targetTiles: TargetFact[];
     playerCounts?: { active: number; inactive: number; eliminated: number };
     omitted?: { players: number; enemyForces: number; enemyGenerals: number };
   };
@@ -84,6 +90,38 @@ const position = (observation: AgentObservation | null, index: number | null): P
   return tile ? { x: tile.x, y: tile.y } : null;
 };
 const army = (tile: AgentTile): ArmyPosition => ({ x: tile.x, y: tile.y, armies: tile.armies });
+
+/** Only current intent/task targets and their four shared-edge neighbors are selected. */
+function targetFacts(observation: AgentObservation | null, status: AgentReport, decision: AgentReport['lastDecision']): TargetFact[] {
+  if (!observation) return [];
+  const roles = new Map<number, Set<TargetFact['roles'][number]>>();
+  const add = (index: number, role: TargetFact['roles'][number]) => {
+    if (!observation.tiles[index]) return;
+    if (!roles.has(index)) roles.set(index, new Set());
+    roles.get(index)!.add(role);
+  };
+  const goal = status.intent.active?.goal;
+  if (goal && 'target' in goal) add(goal.target.y * observation.width + goal.target.x, 'intent');
+  if (goal?.kind === 'attack_general') {
+    const index = knownGeneralIndex(observation, goal.player);
+    if (index !== null) add(index, 'intent');
+  }
+  if (decision?.task.target !== null && decision?.task.target !== undefined) add(decision.task.target, 'task');
+  for (const index of [...roles.keys()]) {
+    const x = index % observation.width;
+    if (x > 0) add(index - 1, 'neighbor');
+    if (x + 1 < observation.width) add(index + 1, 'neighbor');
+    if (index >= observation.width) add(index - observation.width, 'neighbor');
+    if (index + observation.width < observation.tiles.length) add(index + observation.width, 'neighbor');
+  }
+  return [...roles].map(([index, selectedRoles]) => {
+    const tile = observation.tiles[index], seen = observation.history[index];
+    const facts = ({ terrain, owner, armies, city, general, tunnelLimit }: AgentTile) =>
+      ({ terrain, owner, armies, city, general, tunnelLimit });
+    return { x: tile.x, y: tile.y, roles: [...selectedRoles], current: { visible: tile.visible, ...facts(tile) },
+      lastSeen: !tile.visible && seen ? { turn: seen.lastSeenTurn, ...facts(seen) } : null };
+  });
+}
 
 function publicScores(observation: AgentObservation, previous?: StrategyBrief): PublicScore[] {
   const sameBaseline = previous?.gameId === observation.gameId && previous.controlEpoch === observation.controlEpoch
@@ -205,8 +243,9 @@ export function createStrategyBrief(observation: AgentObservation | null, status
     playerIndex: current?.playerIndex ?? null,
     phase: status.phase, control: status.control, operatorPaused: status.operatorPaused, operatorPauseLinked: status.operatorPauseLinked,
     intent: { status: status.intent.status, reasonCode: code(status.intent.reason),
-      active: active ? { revision: active.revision, goal: structuredClone(active.goal), expiresTurn: active.expiresTurn,
-        reserves: active.constraints.reserves?.length ?? 0, avoidTiles: active.constraints.avoidTiles?.length ?? 0 } : null,
+      active: active ? { revision: active.revision, basedOnTurn: active.basedOnTurn, goal: structuredClone(active.goal),
+        expiresTurn: active.expiresTurn, constraints: structuredClone(active.constraints),
+        ...(active.preferences ? { preferences: { ...active.preferences } } : {}) } : null,
       lastRevision: status.intent.lastRevision,
       lastRejection: rejection ? { revision: rejection.revision, reasonCode: code(rejection.reason)!, atTurn: rejection.atTurn } : null },
     currentTask: decision ? { kind: decision.task.kind, target: position(current, decision.task.target), basedOnTurn: decision.observedTurn } : null,
@@ -220,7 +259,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
       ownForces: visible.filter((tile) => tile.owner === current!.playerIndex).slice(0, STRATEGY_BRIEF_LIMITS.forces).map(army),
       enemyForces: enemyForces
         .map((tile) => ({ ...army(tile), player: tile.owner! })),
-      enemyGenerals: generals,
+      enemyGenerals: generals, targetTiles: targetFacts(current, status, decision),
       ...(ffa ? { playerCounts: { active: lifecycle.filter((entry) => entry.status === 'active').length,
         inactive: lifecycle.filter((entry) => entry.status === 'inactive').length,
         eliminated: lifecycle.filter((entry) => entry.status === 'eliminated').length },

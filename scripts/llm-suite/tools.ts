@@ -1,3 +1,4 @@
+import { STRATEGY_TOOL_DESCRIPTIONS } from '../../src/strategy-tools.ts';
 import type { AgentObservation, AgentReport, AgentTile } from '../../src/agent/contracts.ts';
 import { resolvePlayerLifecycles } from '../../src/agent/lifecycle.ts';
 import type { StrategyBrief } from '../../src/agent/report.ts';
@@ -61,8 +62,8 @@ function observe(observation: AgentObservation, brief: StrategyBrief, compact: b
 /** The arena supplies only this player's view. Mutations use the production intent boundary at execution time. */
 export function createTools(context: SuiteToolsContext): { declarations: Tool[]; execute(name: string, args: Record<string, unknown>): unknown } {
   const declarations = [
-    declaration('strategy_brief', 'Read the compressed strategic report with current intent anchors, public scores, visible forces, dated general sightings and conditional S1 estimates. Read agent_status before replacing hard constraints.'),
-    declaration('agent_status', 'Read S1 control, the complete active intent and revision ledger, current decision and intent feedback. Local arena actions are logged separately; they are not server processing confirmations.'),
+    declaration('strategy_brief', STRATEGY_TOOL_DESCRIPTIONS.strategyBrief),
+    declaration('agent_status', STRATEGY_TOOL_DESCRIPTIONS.agentStatus),
     declaration('observe', 'Read this player\'s masked map and public scores. raw includes map arrays and selfTiles; compact returns a coordinate grid. Fog markers with ~ show historical features only. Use inspect_tiles for dated history. No hidden armies are inferred.', {
       format: { type: 'string', enum: ['raw', 'compact'], default: 'raw' },
     }),
@@ -73,7 +74,7 @@ export function createTools(context: SuiteToolsContext): { declarations: Tool[];
       side: { type: 'string', enum: ['self', 'enemy', 'all'], default: 'self' },
       limit: { type: 'integer', minimum: 1, maximum: GENERALS_ARMY_LIMITS.max, default: GENERALS_ARMY_LIMITS.default },
     }),
-    declaration('set_intent', 'Give S1 a strategic goal and hard constraints. Copy gameId/controlEpoch and observed turn from a report; revision must exceed intent.lastRevision and expiresTurn is exclusive. Current facts are checked when applied. Rejections preserve the active intent; completion retains constraints until clear or expiry. S1 continues during model replies.',
+    declaration('set_intent', STRATEGY_TOOL_DESCRIPTIONS.setIntent,
       STRATEGY_INTENT_PROPERTIES, ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints']),
     declaration('clear_intent', 'Clear the strategic goal and all hard constraints while S1 continues autonomous play. Copy current gameId/controlEpoch and use a revision greater than intent.lastRevision. A delayed clear cannot remove a newer intent.',
       STRATEGY_ANCHOR_PROPERTIES, ['gameId', 'controlEpoch', 'revision']),

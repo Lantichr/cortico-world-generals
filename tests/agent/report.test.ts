@@ -27,6 +27,49 @@ function status(): AgentReport {
 }
 
 describe('Generals strategy brief', () => {
+  it('exposes complete replacement fields once without copying rationale or game anchors', () => {
+    const view = observation(), report = status();
+    report.intent.active = { gameId: view.gameId, controlEpoch: view.controlEpoch, revision: 2,
+      basedOnTurn: 98, expiresTurn: 160, goal: { kind: 'gather', target: { x: 2, y: 0 } },
+      constraints: { reserves: [{ tile: { x: 0, y: 0 }, armies: 8 }], avoidTiles: [{ x: 4, y: 1 }] },
+      preferences: { emphasis: 'economy', risk: 'low' }, rationale: 'unrestricted explanation' };
+    const brief = createStrategyBrief(view, report), active = brief.intent.active!;
+    const { gameId, controlEpoch, rationale, ...replacement } = report.intent.active;
+    expect(active).toEqual(replacement);
+    expect(active).not.toHaveProperty('reserves');
+    expect(brief).not.toHaveProperty('completeState');
+    active.constraints.reserves![0].armies = 0;
+    expect(report.intent.active.constraints.reserves![0].armies).toBe(8);
+  });
+
+  it('deduplicates target neighborhoods and keeps fog history out of current facts', () => {
+    const view = observation(), report = status();
+    report.intent.active = { gameId: view.gameId, controlEpoch: view.controlEpoch, revision: 2,
+      basedOnTurn: 99, expiresTurn: 160, goal: { kind: 'scout', target: { x: 3, y: 1 } }, constraints: {} };
+    report.lastDecision!.task.target = 8;
+    Object.assign(view.tiles[8], { visible: false, terrain: -3, owner: null, armies: null, city: null, general: null, tunnelLimit: null });
+    view.turn = 110;
+    const brief = createStrategyBrief(view, report), targets = brief.facts.targetTiles;
+    expect(targets.map((tile) => tile.y * view.width + tile.x)).toEqual([8, 7, 9, 3]);
+    expect(targets[0]).toEqual({ x: 3, y: 1, roles: ['intent', 'task'],
+      current: { visible: false, terrain: -3, owner: null, armies: null, city: null, general: null, tunnelLimit: null },
+      lastSeen: { turn: 100, terrain: 1, owner: 1, armies: 20, city: false, general: true, tunnelLimit: 0 } });
+    expect(brief.facts.basedOnTurn).toBe(110);
+    view.history[8] = null;
+    expect(createStrategyBrief(view, report).facts.targetTiles[0].lastSeen).toBeNull();
+    expect(createStrategyBrief(null, report).facts.targetTiles).toEqual([]);
+  });
+
+  it('includes target ownership and city facts outside force rankings without wrapping rows', () => {
+    const view = observation(), report = status();
+    report.lastDecision!.task.target = 0;
+    const targets = createStrategyBrief(view, report).facts.targetTiles;
+    expect(targets.map((tile) => tile.y * view.width + tile.x)).toEqual([0, 1, 5]);
+    expect(targets[1].current).toMatchObject({ owner: 0, city: true, armies: 40 });
+    Object.assign(view.tiles[1], { owner: 1, terrain: 1, city: false });
+    expect(createStrategyBrief(view, report).facts.targetTiles[1].current).toMatchObject({ owner: 1, city: false });
+  });
+
   it('labels distant general garrisons as a policy assumption separately from home defense', () => {
     const report = status();
     report.lastDecision = decision('visible_general;strategic_general_players:1,2;assumption:distant_general_garrisons_not_home_deadlines');
@@ -79,7 +122,7 @@ describe('Generals strategy brief', () => {
     expect(brief.facts.enemyForces[0]).toEqual({ x: 0, y: 1, armies: 50, player: 1 });
     expect(brief.facts.scores.map((score) => score.player)).toEqual([0, 1]);
     expect(brief.currentTask).toEqual({ kind: 'gather', target: { x: 2, y: 0 }, basedOnTurn: 100 });
-    expect(JSON.stringify(brief)).not.toMatch(/prediction|remainingArmies|search|history|terrain/);
+    expect(JSON.stringify(brief)).not.toMatch(/prediction|remainingArmies|search/);
     expect({ view, report }).toEqual(before);
   });
 
@@ -179,7 +222,7 @@ describe('Generals strategy brief', () => {
       + 'assumption:ignore_friendly_screen;possible_enemy_paths;no_enemy_reinforcement;same_turn_home_reinforcement_before_attack');
     const brief = createStrategyBrief(observation(), report);
     expect(brief.intent).toEqual({ status: 'preempted', reasonCode: 'urgent_defense',
-      active: { revision: 7, goal: intent.goal, expiresTurn: 130, reserves: 1, avoidTiles: 1 }, lastRevision: 7,
+      active: { revision: 7, basedOnTurn: intent.basedOnTurn, goal: intent.goal, expiresTurn: 130, constraints: intent.constraints }, lastRevision: 7,
       lastRejection: { revision: 6, reasonCode: 'expired', atTurn: 99 } });
     expect(brief.estimates).toMatchObject({ basedOnTurn: 100, reasonCode: 'defense_partial',
       homeDefense: { status: 'partial', requiredArmies: 80, projectedArmies: 40, gapArmies: 40, deadlineTurn: 106, slackTurns: 0 },

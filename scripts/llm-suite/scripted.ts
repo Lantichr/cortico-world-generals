@@ -10,7 +10,7 @@ export function createScriptedModel(): ModelClient {
     const anchor = { gameId: brief.gameId, controlEpoch: brief.controlEpoch, revision: brief.intent.lastRevision + 1 };
     let name = 'generals_set_intent';
     let args: Record<string, unknown>;
-    if (brief.intent.active?.goal.kind === 'gather' && brief.intent.active.reserves > 0) {
+    if (brief.intent.active?.goal.kind === 'gather' && (brief.intent.active.constraints.reserves?.length ?? 0) > 0) {
       name = 'generals_clear_intent'; args = anchor;
     } else {
       const home = brief.facts.home, main = brief.facts.ownForces[0], target = brief.facts.enemyGenerals[0];

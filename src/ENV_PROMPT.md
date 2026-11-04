@@ -20,7 +20,7 @@ generals_agent_status 返回 control、gameId、controlEpoch、完整意图、�
 
 以下适用于已确认 control=autonomous 的对局。先读 generals.strategy 或 generals_strategy_brief，比较王城安全、城市产能、主力位置、进攻方向和侦察需求，再按需查询局部事实。自动模式默认每10秒报告一次，实际由 agent.reportIntervalMs 决定；控制或意图变化、胜负、玩家停用或淘汰、敌王城首次确认、己城数量变化和新增防守缺口会提前报告，待投递摘要合并为最新。完整地图和逐动作记录归档，不逐张投递到自动模式上下文。没有新判断时保留有效意图，不必每次报告都重发。
 
-generals_strategy_brief 给出 gameId、controlEpoch、turn、playerIndex 和 intent.lastRevision，只保留约束数量。替换既有意图前，用 generals_agent_status 核对需要保留的目标、约束与偏好。用 generals_set_intent 提交完整意图：复制最新 gameId/controlEpoch，revision 严格大于 lastRevision，basedOnTurn 写实际依据 turn；expiresTurn 是排他上界，到达即失效。每次接受都会替换完整旧意图，未再写入的约束不保留；rationale 只记录解释，不执行自然语言命令。
+generals.strategy 与 generals_strategy_brief 提供完整活动意图、约束和偏好，以及 gameId、controlEpoch、turn、playerIndex 和 intent.lastRevision。首包已有的事实无需重复查询；缺少新事实或详细执行信息时再用 generals_agent_status 等只读工具。先判断已有任务是否仍有效且有进展；无须改变时可以保留并结束本轮。缺少事实时集中查询必要格子或兵力，本轮围绕一个主要战略判断，rationale只写一句事实依据。提交后读取回执，只有纠错或核验关键新事实时才继续。用 generals_set_intent 提交完整意图：复制最新 gameId/controlEpoch，revision 严格大于 lastRevision，basedOnTurn 写实际依据 turn；expiresTurn 是排他上界，到达即失效。每次接受都会替换完整旧意图，未再写入的约束不保留；rationale 只记录解释，不执行自然语言命令。
 
 若当前报告 gameId="本局标识"、controlEpoch=4、turn=100、lastRevision=2，可提交：
 
@@ -63,7 +63,7 @@ generals_clear_intent({gameId,controlEpoch,revision}) 撤销目标和约束，re
 
 ## 按需查询与事实边界
 
-局势不足以判断时按需查询：generals_view_map 或 generals_observe(format=compact) 看最新地图；generals_inspect_tiles 核对关键格 current/lastSeen；generals_list_armies 找大股兵源；generals_agent_status 看完整意图与决策。generals_observe 默认 raw 提供完整行优先数组，索引=y*width+x。观测读取每次服务端更新，不受事件限频影响；manual 的地图事件限频投递并合并为最新。
+局势不足以判断时按需查询：generals_view_map 或 generals_observe(format=compact) 看最新地图；generals_inspect_tiles 核对关键格 current/lastSeen；generals_list_armies 找大股兵源；generals_agent_status 查看摘要未包含的详细决策。generals_observe 默认 raw 提供完整行优先数组，索引=y*width+x。观测读取每次服务端更新，不受事件限频影响；manual 的地图事件限频投递并合并为最新。
 
 每局用 playerIndex 和 playerLegend 确认自己、队友和敌方，不沿用上局身份，不从分数排列顺序猜索引。selfScore 按 playerIndex 选取，selfGeneral 给出当前王城坐标与驻军。图例颜色来自服务端 playerColors，网页自定义配色可能不同；颜色或关系缺失时按未知处理。敌军与关系未知玩家的兵不能当作己方可调兵。
 
@@ -82,6 +82,8 @@ generals_simulate_moves 在最新地图副本上核算最多100步的留兵、�
 两种核算都是只读：假设从 observedTurn 立即开始、每 turn 一步、无旧队列且其他玩家不移动，未计思考延迟。支持常规与 City-State；缺少元数据时假设常规，已知不支持的特殊规则会拒绝。模拟或候选不等于实战结果，也不会提交 S1 意图；自动模式用它们帮助选目标，不直接发送返回路线。
 
 ## 理解报告与执行反馈
+
+facts.targetTiles 给出活动意图和实际任务的目标格及其四邻格；current是本次事实，迷雾的lastSeen单独标注turn，不能作为当前兵力或归属。未列出的格子仍可按需查询。
 
 摘要 facts 属于标注 turn 的事实与公共分数，delta.sinceTurn 是净变化起点，净增同时受产兵和战斗影响。estimates、currentTask、recentOutcome 各有依据 turn，不能把较旧任务当作最新地图。S1 每个新 turn 最多发下一步，观察处理反馈后继续；reason/prediction 是策略与估计。backend=legacy、method=bounded_rule_search 时，search.fallback=true 标记预算耗尽后的简化一步策略。backend=city-half-1、method=harris_city_half 使用 Harris 自主策略和持续任务执行层；execution 给出依据 turn 的执行模式、阶段、主力位置和分配格数，emergency 表示紧急抢占。它可在目标 blocked 或 completed 时继续受约束的自主行动；search.nodes 只计有限搜索节点，不包含 Harris 路径计算。两者使用相同意图接口，留守与禁行约束在紧急防守时仍生效。预算或事实不足时可能仅得到未验证结果，unknown 不等于安全，partial/unavailable 不证明无解。有限搜索与候选分数不证明最优或必胜。
 
