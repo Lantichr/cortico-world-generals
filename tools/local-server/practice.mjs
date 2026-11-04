@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import { hasAllies, normalizeTeams } from '../../src/teams.ts';
 /** Launch local companion seats; human seats enter first and retain room ownership. */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { profiles, profileAliases, resolveProfile } from './practice/profiles.mjs';
+import { profiles, profileAliases, resolveProfile, assertSupported } from './practice/profiles.mjs';
 import { localOrigin, startCompanion } from './practice/companion.mjs';
 
 export function parsePracticeArgs(argv) {
@@ -16,6 +17,7 @@ export function parsePracticeArgs(argv) {
     const value = argv[++i];
     if (value === undefined) throw new Error(`Missing value for ${arg}`);
     if (arg === '--bots') options.bots = value.split(',');
+    else if (arg === '--teams') options.teams = value.split(',').map(team => Number(team) - 1);
     else if (arg === '--room') options.room = value;
     else if (arg === '--server') options.serverUrl = localOrigin(value);
     else if (arg === '--python') options.policyOptions.pythonExecutable = value;
@@ -33,6 +35,8 @@ export async function startPractice(options = {}) {
   const bots = (options.bots ?? ['city-half-1']).map(resolveProfile), humanSeats = options.humanSeats ?? 1, count = bots.length + humanSeats;
   if (!bots.length || !Number.isSafeInteger(humanSeats) || humanSeats < 0 || count < 2 || count > 32)
     throw new Error('Choose known profiles and human seats totaling 2-32 players');
+  const teams = normalizeTeams(options.teams, count);
+  if (hasAllies(teams)) for (const profile of bots) assertSupported(profile, { teams });
   const room = options.room ?? 'practice';
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(room)) throw new Error('Invalid room name');
   const onEvent = options.onEvent ?? (() => {}), companions = [];
@@ -47,7 +51,7 @@ export async function startPractice(options = {}) {
     if (options.serverUrl) base = localOrigin(options.serverUrl);
     else {
       const { createLocalServer } = await import('./server.mjs');
-      owned = createLocalServer({ ...options.serverOptions, port: options.port ?? 3090, tickMs: options.tickMs ?? 500, defaultPlayers: count,
+      owned = createLocalServer({ ...options.serverOptions, port: options.port ?? 3090, tickMs: options.tickMs ?? 500, defaultPlayers: count, ...(hasAllies(teams) ? { defaultTeams: teams } : {}),
         replayDir: options.replayDir ?? path.join('data', 'replays') });
       base = (await owned.start()).url;
     }
@@ -65,6 +69,7 @@ export async function startPractice(options = {}) {
       const response = await fetch(new URL(`api/rooms/${room}`, base), { signal: AbortSignal.timeout(5000) });
       const lobby = response.status === 404 ? null : await response.json();
       if (response.status !== 404 && !response.ok) throw new Error(lobby.error ?? `HTTP ${response.status}`);
+      if (lobby && options.teams && JSON.stringify(lobby.teams ?? Array.from({ length: count }, (_, i) => i)) !== JSON.stringify(teams)) throw new Error('Configure matching teams in the existing server lobby before starting practice');
       if (lobby && lobby.phase !== 'lobby') throw new Error('Room is already playing or ended; select a lobby room');
       const branchLive = Array.isArray(lobby?.branch?.liveSeats) ? lobby.branch.liveSeats.length : null;
       const required = branchLive ?? lobby?.maxPlayers ?? count;
@@ -120,6 +125,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const options = parsePracticeArgs(process.argv.slice(2));
     if (options.help || options.list) {
       console.log('用法: node practice.mjs [--bots city-half-1,naive,easy,medium,hard] [--human-seats 1] [--room practice]');
+      console.log('团队分配: --teams 1,1,2,2；已有服务器须先在大厅配置同样分队。');
       console.log('新建服务器: --port 3090 --tick-ms 500；加入已有服务器: --server http://127.0.0.1:3090/');
       console.log('Python 路径: --python <命令或完整路径>；输出目录: --log-dir <目录>；人数合计须为 2-32。');
       for (const [id, info] of Object.entries(profiles)) console.log(`${id}: ${info.implementation}`);

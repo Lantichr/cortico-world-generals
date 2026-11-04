@@ -205,7 +205,6 @@ describe('Generals S1 control over the local protocol', () => {
   it.each([
     { options: { modifiers: [2] } },
     { options: { map: 'custom' } },
-    { teams: [0, 1, 1] },
     { teams: [0, 0] },
   ])('stops unsupported automatic games before sending attacks: %j', async (start) => {
     await call('start_agent', { room: 'fixture' });
@@ -213,6 +212,21 @@ describe('Generals S1 control over the local protocol', () => {
     await frame(1);
     expect(await read()).toMatchObject({ control: 'manual', error: expect.any(String) });
     expect(attacks()).toHaveLength(0);
+  });
+
+  it('accepts a legacy team game and keeps an adjacent allied army out of attacks and threats', async () => {
+    await call('start_agent', { room: 'fixture' });
+    await game({ usernames: ['Self', 'Ally', 'Enemy'], teams: [0, 0, 1] });
+    await frame(1, { generals: [0, 1, 8], scores: [{ i: 0, total: 30, tiles: 2, dead: false },
+      { i: 1, total: 300, tiles: 1, dead: false }, { i: 2, total: 4, tiles: 1, dead: false }] },
+      [0, 1, -1, 0, -1, -1, -1, -1, 2], [20, 300, 0, 10, 0, 0, 0, 0, 4]);
+    await waitFor(() => attacks().length > 0);
+    expect(attacks().every(packet => packet[2] !== 1)).toBe(true);
+    const brief = await read('strategy_brief');
+    expect(brief.facts.teams).toEqual([0, 0, 1]);
+    expect(brief.facts.alliedForces[0]).toMatchObject({ player: 1, armies: 300 });
+    expect(brief.facts.enemyForces.every((force: { player: number }) => force.player !== 1)).toBe(true);
+    expect(await read()).toMatchObject({ control: 'autonomous', supportedRules: 'standard_or_city_state_team', error: null });
   });
 
   it('plays as player two, continues after one opponent is eliminated and stops only on a server result', async () => {

@@ -24,6 +24,7 @@ export interface AgentPlayerLifecycle {
 }
 
 export interface AgentObservation {
+  teams?: number[];
   gameId: string;
   revision: number;
   controlEpoch: number;
@@ -128,7 +129,7 @@ export interface AgentFeedback {
 }
 
 /** Rule scope reported to the operator; city-half labels describe the confirmed narrow gate. */
-export type AgentSupportedRules = 'standard_or_city_state_1v1' | 'standard_or_city_state_ffa'
+export type AgentSupportedRules = 'standard_or_city_state_1v1' | 'standard_or_city_state_ffa' | 'standard_or_city_state_team'
   | 'city_half_standard' | 'city_half_city_state' | 'city_half_leapfrog'
   | 'city_half_defection' | 'city_half_special_terrain';
 

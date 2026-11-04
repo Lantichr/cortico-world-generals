@@ -25,9 +25,9 @@ export function percentiles(samples) {
 export function outcomesFor(game, id) {
   const seat = game.players.indexOf(id);
   if (seat < 0 || !game.valid) return null;
-  const won = game.winner === seat, censored = game.winner === null;
+  const won = game.winners ? game.winners.includes(seat) : game.winner === seat, censored = game.winner === null;
   const death = game.eliminatedAt?.[seat] ?? Infinity;
-  const survival = average(game.players.flatMap((_, other) => other === seat ? [] : [
+  const survival = average(game.players.flatMap((_, other) => other === seat || game.teams && game.teams[other] === game.teams[seat] ? [] : [
     death > (game.eliminatedAt?.[other] ?? Infinity) ? 1 : death === (game.eliminatedAt?.[other] ?? Infinity) ? 0.5 : 0,
   ]));
   return { win: won ? 1 : 0, loss: !won && !censored ? 1 : 0, censored: censored ? 1 : 0,
@@ -127,9 +127,9 @@ function seatRows(games, format) {
   for (let seat = 0; seat < maxSeats; seat++) {
     const matches = selected.filter((game) => game.players.length > seat);
     if (!matches.length) continue;
-    const wins = matches.filter((game) => game.winner === seat).length;
+    const wins = matches.filter((game) => game.winners ? game.winners.includes(seat) : game.winner === seat).length;
     const censored = matches.filter((game) => game.winner === null).length;
-    const losses = matches.filter((game) => game.winner !== null && game.winner !== seat).length;
+    const losses = matches.filter((game) => game.winner !== null && !(game.winners ? game.winners.includes(seat) : game.winner === seat)).length;
     rows.push({ seat, games: matches.length, wins, losses, censored, winRate: matches.length ? wins / matches.length : null,
       resolvedWinRate: wins + losses ? wins / (wins + losses) : null });
   }
@@ -229,6 +229,13 @@ export function buildSummary(manifest, games) {
     }))])),
     invalid: invalid.map((game) => ({ id: game.id, error: game.error })),
   };
+  if (games.some(game => game.format === 'team')) {
+    summary.team = standings(games, 'team', ids, manifest.roster);
+    summary.bySeat.team = seatRows(games, 'team');
+    summary.byMap.push(...mapRows(games, 'team'));
+    for (const mode of modes) { summary.byMode[mode].team = standings(games.filter(game => (game.mode ?? 'standard') === mode), 'team', ids, manifest.roster);
+      summary.byMode[mode].gameCounts.team = valid.filter(game => (game.mode ?? 'standard') === mode && game.format === 'team').length; }
+  }
   summary.metadata = Object.fromEntries(ids.map((id) => [id, summaryRow(games, id, manifest.roster)]));
   summary.anomalies = anomalies(summary, games, manifest);
   return summary;
@@ -269,8 +276,8 @@ export function report(summary) {
   out += '\n## 状态与结束原因\n\n| 计划 | 记录 | 有效 | 无效 | 完成 | 截止 | 未记录 |\n|---:|---:|---:|---:|---:|---:|---:|\n';
   out += `| ${summary.planned} | ${summary.recorded} | ${summary.valid} | ${invalid} | ${summary.completed} | ${summary.censored} | ${summary.unfinished} |\n\n`;
   out += `| 结束原因 | 局数 |\n|---|---:|\n${Object.entries(summary.endReasons).map(([reason, value]) => `| ${reason} | ${value} |`).join('\n')}\n`;
-  for (const format of ['duel', 'ffa']) {
-    out += `\n## ${format === 'duel' ? '1v1' : 'FFA'}\n\n` + table(summary[format], format) + '\n\n' + actionsTable(summary[format]) + '\n';
+  for (const format of ['duel', 'ffa', ...(summary.team ? ['team'] : [])]) {
+    out += `\n## ${format === 'duel' ? '1v1' : format === 'team' ? '团队' : 'FFA'}\n\n` + table(summary[format], format) + '\n\n' + actionsTable(summary[format]) + '\n';
     if (format === 'ffa') out += '\nFFA 的获胜率与生存分分别对应各自的 bootstrap 区间；四人有相关性，不能拆成三组独立 1v1。\n';
   }
   out += '\n## 座位\n\n| 格式 | 座位 | 局数 | 胜 | 负 | 截止 | 胜率 | 非截止胜率 |\n|---|---:|---:|---:|---:|---:|---:|---:|\n';

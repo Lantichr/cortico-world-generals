@@ -1,4 +1,5 @@
 import type { AgentObservation, StrategyGoal, StrategyIntent, StrategyIntentState, StrategyIntentStatus } from './agent/contracts.ts';
+import { sameTeam } from './teams.ts';
 import { resolvePlayerLifecycles } from './agent/lifecycle.ts';
 
 export const STRATEGY_INTENT_LIMITS = { reserves: 32, avoidTiles: 64, rationale: 512 };
@@ -137,6 +138,7 @@ function parseIntent(args: Record<string, unknown>, observation: AgentObservatio
   } else if (rawGoal.kind === 'attack_general') {
     fields(rawGoal, ['kind', 'player']);
     const player = integer(rawGoal.player, 'goal.player');
+    if (player !== observation.playerIndex && sameTeam(observation.teams, player, observation.playerIndex)) throw new Error('intent_target_player_is_ally');
     if (player === observation.playerIndex || !resolvePlayerLifecycles(observation)
       .some((entry) => entry.player === player && entry.status !== 'eliminated')) throw new Error('intent_target_player_must_be_opponent');
     goal = { kind: 'attack_general', player };
@@ -144,6 +146,8 @@ function parseIntent(args: Record<string, unknown>, observation: AgentObservatio
     fields(rawGoal, ['kind', 'target']);
     const target = coordinate(rawGoal.target, observation);
     const tile = observation.tiles[target.y * observation.width + target.x];
+    if (rawGoal.kind === 'capture_city' && tile.owner !== null && tile.owner !== observation.playerIndex
+      && sameTeam(observation.teams, tile.owner, observation.playerIndex)) throw new Error('intent_target_city_is_ally');
     if (tile.terrain === -2 || observation.history[tile.index]?.terrain === -2) throw new Error('intent_target_known_wall');
     if ((rawGoal.kind === 'gather' || rawGoal.kind === 'defend') && tile.owner !== observation.playerIndex) {
       throw new Error('intent_target_must_be_owned');

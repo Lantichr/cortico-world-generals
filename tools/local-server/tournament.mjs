@@ -1,3 +1,4 @@
+import { hasAllies, matchKind as classifyMatch } from '../../src/teams.ts';
 /** RPC backends compete through local Socket.IO rooms; scheduling and ranking use the frozen benchmark. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,8 +65,8 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
   const count = spec.players.length;
   if (count < MIN_PLAYERS || count > MAX_ENGINE_PLAYERS || new Set(spec.players).size !== count) throw new Error(`games require ${MIN_PLAYERS}-${MAX_ENGINE_PLAYERS} distinct roster entries`);
   const map = normalizeMapSpec(spec.map, count), policy = checkedPolicy(options.policy);
-  if (spec.format !== matchKindForPlayers(count)) throw new Error('format does not match seat count');
-  const matchKind = matchKindForFormat(spec.format, count);
+  if (spec.format !== classifyMatch(count, map.teams)) throw new Error('format does not match seat count');
+  const matchKind = classifyMatch(count, map.teams);
   fs.mkdirSync(outputDir, { recursive: true });
   const clients = [], rpcs = [], identities = spec.players.map(() => randomUUID()), surrendered = new Set();
   const stats = spec.players.map(() => ({ steps: 0, pass: 0, late: 0, wallMs: 0, maxWallMs: 0, computeMs: 0, invalid: 0, rejected: 0,
@@ -97,7 +98,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
         path.join(outputDir, `${spec.id}-${seat}.stderr.log`));
       rpcs.push(rpc);
       const init = await rpc.request({ ...(entry.init ?? {}), kind: 'init', gameId: spec.id, playerIndex: seat, playerCount: count,
-        matchKind,
+        matchKind, ...(map.teams ? { teams: [...map.teams] } : {}),
         modifiers: modeModifiers(map.mode), ...Object.fromEntries(terrainKinds.map(key => [key, map[key] ?? []])),
         width: map.width, height: map.height, mode: map.mode, seed: spec.seed + seat * 7919 }, policy.initWatchdogMs);
       if (init.response.ready !== true) throw new Error(`adapter not ready: ${entry.id}`);
@@ -124,7 +125,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
         const alive = !surrendered.has(seat) && !observations[seat].scores.find((score) => score.i === seat)?.dead;
         if (!alive) { raw.push(null); moves.push(null); timings.push(null); admissions.push(null); continue; }
         const observation = { ...observations[seat], playerIndex: seat, playerCount: count, matchKind,
-          teams: Array.from({ length: count }, (_, i) => i) };
+          teams: map.teams ?? Array.from({ length: count }, (_, i) => i) };
         const { response, wallMs } = await rpcs[seat].request({ kind: 'step', turn, observation }, policy.hardWatchdogMs);
         if (!Object.hasOwn(response, 'move') || (response.surrender !== undefined && typeof response.surrender !== 'boolean')) throw new Error('invalid adapter response');
         const stat = stats[seat], late = wallMs > policy.deadlineMs;
@@ -181,6 +182,7 @@ export async function playServerGame(spec, roster, outputDir, options = {}) {
     }
     result.valid = true;
     result.winner = roomState.result?.winner ?? null;
+    if (hasAllies(map.teams)) Object.assign(result, { teams: [...map.teams], winningTeam: roomState.result.winningTeam ?? null, winners: roomState.result.winners ?? [] });
     result.censor = result.winner === null ? roomState.result?.censorReason ?? 'unknown_end' : null;
     result.turn = roomState.result?.turn ?? observations[0].turn;
     result.endReason = result.winner !== null ? 'winner' : result.censor;
@@ -237,7 +239,7 @@ export function freezeTournament(config, configDir) {
     const count = spec.players.length;
     normalizeMapSpec(spec.map, count);
     if (count < MIN_PLAYERS || count > MAX_ENGINE_PLAYERS || new Set(spec.players).size !== count || spec.players.some((id) => !roster.some((entry) => entry.id === id))
-      || spec.format !== matchKindForPlayers(count) || !Number.isSafeInteger(spec.seed)) throw new Error('invalid schedule');
+      || spec.format !== classifyMatch(count, spec.map?.teams) || !Number.isSafeInteger(spec.seed)) throw new Error('invalid schedule');
     return { ...spec, sourceId: spec.id, id: `g${String(index + 1).padStart(4, '0')}-${hash(spec).slice(0, 12)}` };
   });
   if (!schedule.length) throw new Error('empty schedule');

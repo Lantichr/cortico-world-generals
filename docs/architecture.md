@@ -74,3 +74,8 @@ When FFA defense is partial or unavailable and no action is required immediately
 FFA briefs retain at most eight players, prioritizing self, the S2 target, S1 focus and nearby threats. Enemy forces include one representative per player for at most six players; omitted counts and full lifecycle totals expose truncation. An eliminated target invalidates its intent. Capturing one opponent does not finish the delegated game; only the server result ends control.
 
 `tests/agent/ffa-arena.ts` is a separate N-player referee with local visibility, production, elimination inheritance and simultaneous reciprocal general captures. Explicit initiative orders exercise contested captures. It does not implement the official dependency resolver, network queues or AFK rules; offline results do not establish competitive strength.
+
+
+## Team planning
+
+`agent/team-policy.ts` supplies a conservative internal planning view only when actual allies are present. It excludes allied holdings, historical forces, generals and scores from combat operands, and combines allied tile exclusions with existing route constraints. Enemy timing receives no credit for allied resistance. Server observations and S2 facts retain true ownership, armies and shared vision. The route exclusion is policy, not terrain. No-alliance inputs and intents pass through by identity. Frozen medium/hard sources stay byte-identical; the companion adapter applies the view before invoking them. Autonomous allied transfers and allied-general defense are outside this scope. The city-half-1 gate remains closed to teams.

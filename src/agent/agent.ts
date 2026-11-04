@@ -1,4 +1,5 @@
 import type { AgentDecision, AgentObservation, AgentOptions, StrategyIntent } from './contracts.ts';
+import { teamPlanningView } from './team-policy.ts';
 import { analyzePosition, neighbors, production, type HiddenArmyEstimate } from './analysis.ts';
 import { oneStepFallback } from './fallback.ts';
 import { bottleneckScreen, projectOwnedRoute, SearchBudget, searchRoutes, searchRouteAlternatives, type Route } from './search.ts';
@@ -51,6 +52,8 @@ export class GeneralsAgent {
 
   /** objectiveCompleted carries completion observed by the caller before this frame. */
   decide(observation: AgentObservation, inputIntent?: StrategyIntent | null, objectiveCompleted = false): AgentDecision {
+    const teamView = teamPlanningView(observation, inputIntent);
+    if (teamView.observation !== observation) return this.decide(teamView.observation, teamView.intent, objectiveCompleted);
     const startedAt = performance.now();
     observation = { ...observation, playerLifecycle: resolvePlayerLifecycles(observation) };
     const intent = activeStrategyIntent(observation, inputIntent);

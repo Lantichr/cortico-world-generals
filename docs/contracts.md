@@ -108,3 +108,6 @@ Feedback `server_processed` means the server index reached the action, `map_chan
 ## Environment prompt
 
 [`src/ENV_PROMPT.md`](../src/ENV_PROMPT.md), declared with `role=envPrompt`, describes mechanics, delegation, strategic intents, fact checks, reports and manual movement. A bot package or deployment file at `worlds/generals/ENV_PROMPT.md` overrides the template. Streaming commentary is [optional](../examples/streaming-commentary.md); no output channel or persona is required by this World.
+
+
+Team observations optionally carry `teams`. Actual allies are separate from `facts.enemyForces` and `facts.enemyGenerals`; `facts.alliedForces` and `facts.teams` preserve current observed membership and forces. `attack_general` on an ally and `capture_city` on an allied city are rejected without replacing the existing intent. `gather`/`defend` still require a self-owned target. Legacy team play excludes allied route tiles internally; it never authorizes movement from an allied source. city-half-1 continues to reject teams.

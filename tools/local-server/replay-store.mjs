@@ -9,7 +9,7 @@ const ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
 export function sourceVersion() {
   const files = {};
   for (const name of ['server.mjs', 'protocol.mjs', 'referee-adapter.mjs', 'maps.mjs', 'scenarios.mjs', 'replay-store.mjs', 'rules-engine.mjs',
-    'engine-snapshots.mjs', 'referee/engine-loader.mjs', 'referee/referee.mjs', 'referee/maps.mjs']) {
+    '../../src/teams.ts', 'engine-snapshots.mjs', 'referee/engine-loader.mjs', 'referee/referee.mjs', 'referee/maps.mjs']) {
     files[name] = createHash('sha256').update(fs.readFileSync(new URL(name, import.meta.url))).digest('hex');
   }
   return { engineSha256, rulesEngineSha256, files };

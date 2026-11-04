@@ -23,6 +23,30 @@ function visible(window, id) {
   return !window.document.getElementById(id).classList.contains('hidden');
 }
 
+test('the lobby saves per-seat teams and displays the assigned team without starting a game', async (t) => {
+  const harness = await launch({ defaultPlayers: 4 });
+  const url = `${harness.address.url}games/ui-team`;
+  const html = await fetch(url).then(r => r.text()), app = await fetch(`${harness.address.url}public/app.js`).then(r => r.text());
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+  const { window } = dom;
+  t.after(async () => { window.close(); await harness.stop(); });
+  Object.defineProperty(window, 'crypto', { value: webcrypto, configurable: true });
+  window.WebSocket = WebSocket;
+  window.fetch = (input, init) => fetch(new URL(input, window.location.href), init);
+  window.eval(app);
+  window.document.getElementById('name-input').value = 'Team host';
+  window.document.getElementById('join-button').click();
+  await waitFor(() => visible(window, 'lobby-panel'), 'team lobby');
+  const input = window.document.getElementById('teams-input');
+  input.value = '1,1,2,2'; input.dispatchEvent(new window.Event('input'));
+  window.document.getElementById('save-settings').click();
+  await waitFor(() => harness.server.state.rooms.get('ui-team')?.matchKind === 'team', 'team options');
+  await waitFor(() => window.document.getElementById('lobby-summary').textContent.includes('团队'), 'team label');
+  assert.deepEqual(harness.server.state.rooms.get('ui-team').teams, [0, 0, 1, 1]);
+  assert.match(window.document.getElementById('lobby-players').textContent, /队1/);
+  assert.equal(harness.server.state.rooms.get('ui-team').phase, 'lobby');
+});
+
 test('players beyond the fixed palette get distinct stable colors and keep their numbers', async (t) => {
   const harness = await launch();
   t.after(() => harness.stop());

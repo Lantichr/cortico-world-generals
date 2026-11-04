@@ -1,3 +1,4 @@
+import { sameTeam } from '../../../src/teams.ts';
 /** A basic single-column policy with short routes and visible-threat defense. */
 export const EASY_OPTIONS = Object.freeze({ moveIntervalTurns: 2, maxRouteSteps: 12, visibleThreatSteps: 4 });
 
@@ -14,7 +15,7 @@ function routes(o, from, armies, maxSteps, { ownedOnly = false, blocked = -1 } =
   for (const current of queue) {
     if (current.path.length > maxSteps) continue;
     for (const tile of neighbors(o, current.tile)) {
-      if (seen.has(tile) || !passable(o, tile) || tile === blocked || ownedOnly && o.terrain[tile] !== o.playerIndex) continue;
+      if (seen.has(tile) || !passable(o, tile) || o.terrain[tile] !== o.playerIndex && sameTeam(o.teams, o.terrain[tile], o.playerIndex) || tile === blocked || ownedOnly && o.terrain[tile] !== o.playerIndex) continue;
       const arriving = o.terrain[tile] === o.playerIndex ? current.armies - 1 + o.armies[tile]
         : current.armies - 1 - o.armies[tile];
       if (arriving <= 0) continue;
@@ -41,7 +42,7 @@ export class EasyPolicy {
 
   step(o) {
     const p = o.playerIndex, home = o.generals[p], cities = new Set(o.cities);
-    const enemyGenerals = new Set(o.generals.filter((tile, player) => player !== p && tile >= 0));
+    const enemyGenerals = new Set(o.generals.filter((tile, player) => player !== p && !sameTeam(o.teams, player, p) && tile >= 0));
     const owned = o.terrain.flatMap((owner, tile) => owner === p && o.armies[tile] > 1 ? [tile] : []);
     owned.sort((a, b) => o.armies[b] - o.armies[a] || a - b);
     if (this.pending && o.turn > this.pending.turn) {
@@ -52,13 +53,13 @@ export class EasyPolicy {
     }
     if (!owned.includes(this.main)) this.main = owned[0] ?? null;
     const homeDistances = home >= 0 ? distances(o, home, EASY_OPTIONS.visibleThreatSteps) : new Map();
-    const threats = o.terrain.flatMap((owner, tile) => owner >= 0 && owner !== p && !o.scores.find(s => s.i === owner)?.dead
+    const threats = o.terrain.flatMap((owner, tile) => owner >= 0 && owner !== p && !sameTeam(o.teams, owner, p) && !o.scores.find(s => s.i === owner)?.dead
       && homeDistances.has(tile) && o.armies[tile] > homeDistances.get(tile)
       ? [{ tile, distance: homeDistances.get(tile), arriving: o.armies[tile] - homeDistances.get(tile) }] : []);
     threats.sort((a, b) => a.distance - b.distance || b.arriving - a.arriving || a.tile - b.tile);
     const reserve = (except = -1) => Math.max(1, ...threats.filter(t => t.tile !== except).map(t => t.arriving + 1));
     const moveFor = (from, to, removeThreat = false) => {
-      if (!adjacent(o, from, to) || o.terrain[from] !== p || o.armies[from] < 2 || !passable(o, to)) return null;
+      if (!adjacent(o, from, to) || o.terrain[from] !== p || o.armies[from] < 2 || !passable(o, to) || o.terrain[to] !== p && sameTeam(o.teams, o.terrain[to], p)) return null;
       const keep = from === home ? reserve(removeThreat ? to : -1) : 1;
       for (const half of [false, true]) {
         const sent = half ? Math.floor(o.armies[from] / 2) : o.armies[from] - 1;

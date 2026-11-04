@@ -1,3 +1,4 @@
+import { hasAllies, matchKind, sameTeam } from '../../../src/teams.ts';
 /** Named policies used by both live companions and the JSONL tournament adapter. */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -29,7 +30,7 @@ export function assertSupported(profile, metadata) {
   if (!profiles[profile].specialRules && (terrain || modifiers.some(id => id !== 1)))
     throw new Error(`${profile} supports standard and City-State only`);
   const teams = metadata.teams;
-  if (teams && new Set(teams).size !== teams.length) throw new Error('Practice policies do not support teams');
+  if (profile === 'city-half-1' && hasAllies(teams)) throw new Error('city-half-1 does not support teams');
 }
 
 export function verifiedPolicy(profile) {
@@ -45,14 +46,14 @@ export function verifiedPolicy(profile) {
 
 function naiveMove(o) {
   if (o.turn % 4 !== 0) return null;
-  const cities = new Set(o.cities), enemyGenerals = new Set(o.generals.filter((i, p) => p !== o.playerIndex && i >= 0));
+  const cities = new Set(o.cities), enemyGenerals = new Set(o.generals.filter((i, p) => p !== o.playerIndex && !sameTeam(o.teams, p, o.playerIndex) && i >= 0));
   const candidates = [];
   for (let from = 0; from < o.terrain.length; from++) {
     if (o.terrain[from] !== o.playerIndex || o.armies[from] < 6) continue;
     const w = o.width, adjacent = [from % w ? from - 1 : -1, from % w < w - 1 ? from + 1 : -1,
       from >= w ? from - w : -1, from + w < w * o.height ? from + w : -1];
     for (const to of adjacent) {
-      if (to < 0 || o.terrain[to] < -1 || o.terrain[to] === o.playerIndex || cities.has(to)) continue;
+      if (to < 0 || o.terrain[to] < -1 || o.terrain[to] === o.playerIndex || sameTeam(o.teams, o.terrain[to], o.playerIndex) || cities.has(to)) continue;
       if (o.armies[from] - 1 <= o.armies[to]) continue;
       candidates.push({ from, to, half: false, score: (enemyGenerals.has(to) ? 1000000 : 0) + o.armies[from] });
     }
@@ -69,14 +70,14 @@ export async function createPolicy(profile, init, options = {}) {
   if (!Number.isSafeInteger(init.playerCount) || init.playerCount < 2
     || !Number.isSafeInteger(init.playerIndex) || init.playerIndex < 0 || init.playerIndex >= init.playerCount)
     throw new Error('Expected at least two seats and a valid player index');
-  if (init.matchKind !== undefined && init.matchKind !== (init.playerCount === 2 ? 'duel' : 'ffa'))
+  if (init.matchKind !== undefined && init.matchKind !== matchKind(init.playerCount, init.teams))
     throw new Error('matchKind does not match player count');
   const config = { decisionBudgetMs: 50, maxSearchNodes: 4000, pythonExecutable: 'python', pythonTimeoutMs: 5000, ...options };
   if (!Number.isFinite(config.decisionBudgetMs) || config.decisionBudgetMs < 1 || config.decisionBudgetMs > 200
     || !Number.isSafeInteger(config.maxSearchNodes) || config.maxSearchNodes < 1 || config.maxSearchNodes > 100000
     || !Number.isSafeInteger(config.pythonTimeoutMs) || config.pythonTimeoutMs < 100 || config.pythonTimeoutMs > 60000)
     throw new Error('Invalid decision or Python budget');
-  let policy, manifest, deregister;
+  let policy, manifest, deregister, planningView;
   try {
     if (profile === 'city-half-1' || profiles[profile].frozen) deregister = register();
     if (profile === 'city-half-1') {
@@ -89,6 +90,7 @@ export async function createPolicy(profile, init, options = {}) {
       const frozen = verifiedPolicy(profile); manifest = frozen.manifest;
       const { GeneralsAgent } = await import(frozen.entry.href);
       policy = new GeneralsAgent(config);
+      ({ teamPlanningView: planningView } = await import('../../../src/agent/team-policy.ts'));
     } else if (profile === 'easy') policy = new EasyPolicy();
   } catch (error) { deregister?.(); throw error; }
   const history = Array(init.width * init.height).fill(null);
@@ -117,7 +119,9 @@ export async function createPolicy(profile, init, options = {}) {
       });
       const observation = { ...o, gameId: init.gameId, controlEpoch: 1, revision: o.turn + 1,
         playerIndex: init.playerIndex, tiles, history: structuredClone(history) };
-      const decision = profile === 'city-half-1' ? (await policy.decide(observation, autonomous())).decision : policy.decide(observation);
+      const teamView = planningView?.(observation);
+      const decision = profile === 'city-half-1' ? (await policy.decide(observation, autonomous())).decision
+        : policy.decide(teamView?.observation ?? observation, teamView?.intent);
       return { move: decision.kind === 'move' ? decision.move : null, computeMs: performance.now() - start,
         reason: decision.reason, task: decision.task, execution: decision.execution ?? null, observedTurn: o.turn };
     },

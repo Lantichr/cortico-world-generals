@@ -1,5 +1,6 @@
 import type { AgentObservation, AgentPlayerLifecycle, AgentReport, AgentTaskKind, AgentTile, StrategyIntent } from './contracts.ts';
 import { knownGeneralIndex, playerLifecycle, resolvePlayerLifecycles } from './lifecycle.ts';
+import { hasAllies, sameTeam } from '../teams.ts';
 
 export const STRATEGY_BRIEF_LIMITS = { forces: 3, players: 8, enemyPlayers: 6, reasonCodeLength: 64 } as const;
 
@@ -70,6 +71,8 @@ export interface StrategyBrief {
     ownForces: ArmyPosition[];
     enemyForces: Array<ArmyPosition & { player: number }>;
     enemyGenerals: GeneralFact[];
+    teams?: number[];
+    alliedForces?: Array<ArmyPosition & { player: number }>;
     targetTiles: TargetFact[];
     playerCounts?: { active: number; inactive: number; eliminated: number };
     omitted?: { players: number; enemyForces: number; enemyGenerals: number };
@@ -158,7 +161,7 @@ function playerIds(observation: AgentObservation): number[] {
 
 function enemyGenerals(observation: AgentObservation): GeneralFact[] {
   return playerIds(observation).flatMap((player) => {
-    if (player === observation.playerIndex) return [];
+    if (player === observation.playerIndex || sameTeam(observation.teams, player, observation.playerIndex)) return [];
     const index = knownGeneralIndex(observation, player);
     if (index === null) return [];
     const tile = observation.tiles[index], visible = tile.visible && tile.owner === player;
@@ -232,7 +235,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
   const ranks = new Map(selected.map((player, rank) => [player, rank]));
   const scores = current ? publicScores(current, previous?.controlEpoch === status.controlEpoch ? previous : undefined)
     .filter((score) => ranks.has(score.player)).sort((a, b) => ranks.get(a.player)! - ranks.get(b.player)!) : [];
-  const allEnemyForces = visible.filter((tile) => tile.owner !== current!.playerIndex);
+  const allEnemyForces = visible.filter((tile) => tile.owner !== current!.playerIndex && !sameTeam(current!.teams, tile.owner!, current!.playerIndex));
   const enemyForces = ffa ? [...new Set(allEnemyForces.map((tile) => tile.owner!))].sort((a, b) => priority(a) - priority(b) || a - b)
     .slice(0, STRATEGY_BRIEF_LIMITS.enemyPlayers).map((player) => allEnemyForces.filter((tile) => tile.owner === player)
       .sort((a, b) => (home ? (Math.abs(a.x - home.x) + Math.abs(a.y - home.y) + 1) / Math.max(1, a.armies!)
@@ -267,6 +270,9 @@ export function createStrategyBrief(observation: AgentObservation | null, status
       enemyForces: enemyForces
         .map((tile) => ({ ...army(tile), player: tile.owner! })),
       enemyGenerals: generals, targetTiles: targetFacts(current, status, decision, requestedTargets),
+      ...(current && hasAllies(current.teams) ? { teams: [...current.teams!], alliedForces: visible
+        .filter(tile => tile.owner !== current.playerIndex && sameTeam(current.teams, tile.owner!, current.playerIndex))
+        .slice(0, STRATEGY_BRIEF_LIMITS.forces).map(tile => ({ ...army(tile), player: tile.owner! })) } : {}),
       ...(ffa ? { playerCounts: { active: lifecycle.filter((entry) => entry.status === 'active').length,
         inactive: lifecycle.filter((entry) => entry.status === 'inactive').length,
         eliminated: lifecycle.filter((entry) => entry.status === 'eliminated').length },

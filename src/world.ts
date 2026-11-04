@@ -1,4 +1,5 @@
 import { STRATEGY_TOOL_DESCRIPTIONS } from './strategy-tools.ts';
+import { hasAllies } from './teams.ts';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import type { World, WorldHost, WorldWebUiDecl, ToolDef, ToolTag } from 'cortico/core/types.ts';
@@ -572,7 +573,8 @@ export class GeneralsWorld implements World {
     if (playerCount < 2) throw new Error('S1 requires a confirmed multiplayer game');
     const teams = Array.isArray(state.start.teams) ? state.start.teams : [];
     const assignedTeams = teams.filter((team) => team != null && (typeof team !== 'number' || team >= 0));
-    if (new Set(assignedTeams).size !== assignedTeams.length) throw new Error('S1 does not support allied transfers');
+    if (hasAllies(teams) && new Set(assignedTeams).size < 2) throw new Error('S1 requires opposing teams');
+    if (this.cityHalf && new Set(assignedTeams).size !== assignedTeams.length) throw new Error('city-half-1 does not support allied transfers');
     if (this.cityHalf) {
       const modifiers = roomModifiers(state);
       const supported = new Set([0, 1, 9]);
@@ -637,6 +639,7 @@ export class GeneralsWorld implements World {
       tiles: Array.from({ length: state.width * state.height }, (_, index) => state.tile(index)),
       history: Array.from({ length: state.width * state.height }, (_, index) => state.lastSeen(index)),
       generals: view.generals as number[], cities: view.cities as number[], scores: view.scores as unknown[],
+      ...(hasAllies(state.start.teams as number[] | undefined) ? { teams: [...state.start.teams as number[]] } : {}),
       swamps: roomSwamps(state), deserts: roomDeserts(state), modifiers: roomModifiers(state),
       playerLifecycle: state.playerLifecycle(),
     };
@@ -761,7 +764,7 @@ export class GeneralsWorld implements World {
   }
 
   private supportedRuleLabel(): AgentReport['supportedRules'] {
-    if (!this.cityHalf) return 'standard_or_city_state_ffa';
+    if (!this.cityHalf) return hasAllies(this.state?.start.teams as number[] | undefined) ? 'standard_or_city_state_team' : 'standard_or_city_state_ffa';
     const modifier = this.state ? roomModifiers(this.state)[0] : undefined;
     if (modifier === 0) return 'city_half_leapfrog';
     if (modifier === 9) return 'city_half_defection';

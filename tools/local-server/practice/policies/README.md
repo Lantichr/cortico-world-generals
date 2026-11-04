@@ -13,3 +13,6 @@ Changes to these snapshots require a new named profile and provenance; do not si
 
 `city-half-1` loads the current packaged backend from `src/agent/city-half.ts` at the repository
 root. Its Python policy and Harris license remain under `src/agent/city-half/`.
+
+
+Team games keep these snapshots intact. `../profiles.mjs` passes their team-only internal planning view through `src/agent/team-policy.ts`: allies are excluded from combat operands and their visible holdings are route exclusions. No-alliance frames use the original observation without an added intent.

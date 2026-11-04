@@ -1,4 +1,5 @@
 import { STRATEGY_TOOL_DESCRIPTIONS } from '../../src/strategy-tools.ts';
+import { hasAllies, sameTeam } from '../../src/teams.ts';
 import type { AgentObservation, AgentReport, AgentTile } from '../../src/agent/contracts.ts';
 import { resolvePlayerLifecycles } from '../../src/agent/lifecycle.ts';
 import type { StrategyBrief } from '../../src/agent/report.ts';
@@ -41,6 +42,7 @@ function observe(observation: AgentObservation, brief: StrategyBrief, compact: b
   const selfScore = observation.scores.find((score) => score !== null && typeof score === 'object'
     && (score as Record<string, unknown>).i === observation.playerIndex) ?? null;
   const base = { gameId: observation.gameId, controlEpoch: observation.controlEpoch, playerIndex: observation.playerIndex,
+    ...(hasAllies(observation.teams) ? { teams: observation.teams } : {}),
     turn: observation.turn, width: observation.width, height: observation.height, selfScore,
     selfGeneral: general?.visible ? general : null, enemyGenerals: brief.facts.enemyGenerals,
     playerLifecycle: resolvePlayerLifecycles(observation), scores: observation.scores };
@@ -56,7 +58,7 @@ function observe(observation: AgentObservation, brief: StrategyBrief, compact: b
   const cells = observation.tiles.map((tile) => compactCell(tile, observation));
   const rows = Array.from({ length: observation.height }, (_, y) => `${y} ${cells.slice(y * observation.width, (y + 1) * observation.width).join(' ')}`);
   return { ...base, format: 'compact', grid: [header, ...rows].join('\n'),
-    playerLegend: resolvePlayerLifecycles(observation).map(({ player }) => `p${player} ${player === observation.playerIndex ? 'self' : 'enemy'}`).join('\n') };
+    playerLegend: resolvePlayerLifecycles(observation).map(({ player }) => `p${player} ${player === observation.playerIndex ? 'self' : sameTeam(observation.teams, player, observation.playerIndex) ? 'ally' : 'enemy'}`).join('\n') };
 }
 
 /** The arena supplies only this player's view. Mutations use the production intent boundary at execution time. */
@@ -106,10 +108,13 @@ export function createTools(context: SuiteToolsContext): { declarations: Tool[];
           }
           const ranked = observation.tiles.filter((tile) => tile.visible && tile.owner !== null && tile.armies !== null && tile.armies > 0)
             .sort((a, b) => b.armies! - a.armies! || a.index - b.index);
-          const stacks = (self: boolean) => ranked.filter((tile) => (tile.owner === observation.playerIndex) === self).slice(0, limit)
+          const stacks = (self: boolean, allied = false) => ranked.filter((tile) => self ? tile.owner === observation.playerIndex
+            : tile.owner !== observation.playerIndex && sameTeam(observation.teams, tile.owner!, observation.playerIndex) === allied).slice(0, limit)
             .map(({ x, y, owner, armies, general, city }) => ({ x, y, owner, armies, general: general === true, city: city === true }));
-          const groups = side === 'all' ? { self: stacks(true), enemy: stacks(false), allies: [], unknown: [] }
-            : side === 'self' ? { self: stacks(true) } : { enemy: stacks(false) };
+          const allies = stacks(false, true);
+          const enemy = stacks(false);
+          const groups = side === 'all' ? { self: stacks(true), enemy, allies, unknown: [] }
+            : side === 'self' ? { self: stacks(true) } : { enemy };
           result = { playerIndex: observation.playerIndex, observedTurn: observation.turn, side, limit, groups }; break;
         }
         case 'generals_set_intent':
