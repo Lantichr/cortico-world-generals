@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Referee, normalizeMapSpec, buildGameStart } from '../referee-adapter.mjs';
 import { normalizeTeams } from '../../../src/teams.ts';
 import { launch } from './support/harness.mjs';
@@ -67,8 +70,11 @@ test('team replay branches preserve membership, live teams and subsequent settle
   assert.deepEqual(branch.observe(0), r.observe(0));
 });
 
-test('real room freezes teams into starts, rejects edits after start and sends victory to both allies', async (t) => {
-  const h = await launch({ defaultPlayers: 4, mapFactory: () => spec() });
+test('real room retains team victory for an eliminated ally and after a durable replay restart', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-team-result-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let h = await launch({ defaultPlayers: 4, replayDir: dir,
+    mapFactory: () => spec({ initialTiles: [...spec().initialTiles, { index: 33, owner: 0, armies: 60 }] }) });
   const clients = [];
   t.after(async () => { await Promise.allSettled(clients.map(c => c.close())); await h.stop(); });
   for (let i = 0; i < 4; i++) { const c = await h.connect(`p${i}`); clients.push(c); await c.joinAndName('teams', `team-private-${i}`, `Player ${i}`); }
@@ -79,6 +85,9 @@ test('real room freezes teams into starts, rejects edits after start and sends v
   const starts = await Promise.all(clients.map(c => c.waitFor('game_start')));
   assert.ok(starts.every(s => s.args[0].options.matchKind === 'team'));
   assert.equal((await options({ teams: [0, 1, 0, 1] })).status, 403);
+  clients[0].send('attack', 33, 34, false, 1);
+  await new Promise(resolve => setTimeout(resolve, 20)); h.server.tick('teams');
+  await clients[3].waitFor('game_lost');
   clients[2].send('attack', 7, 0, false, 1);
   await new Promise(resolve => setTimeout(resolve, 20)); h.server.tick('teams');
   clients[2].send('attack', 13, 6, false, 2);
@@ -87,4 +96,10 @@ test('real room freezes teams into starts, rejects edits after start and sends v
   assert.ok(wins.every(e => e.args[0].winningTeam === 1));
   const result = h.server.state.rooms.get('teams').result;
   assert.deepEqual(result.winners, [2, 3]);
+  await h.stop(); h = await launch({ replayDir: dir });
+  const response = await fetch(`${h.address.url}api/replays/${starts[0].args[0].replay_id}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ privateId: 'team-private-3' }) });
+  const replay = await response.json(); assert.equal(response.status, 200, JSON.stringify(replay));
+  assert.equal(replay.result.winningTeam, 1);
+  assert.deepEqual(replay.result.winners, [2, 3]);
 });

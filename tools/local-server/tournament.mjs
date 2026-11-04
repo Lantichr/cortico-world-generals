@@ -233,7 +233,7 @@ export function freezeTournament(config, configDir) {
     if (entry.cwd) entry.cwd = resolve(entry.cwd);
   }
   const format = config.format ?? 'all';
-  if (!['all', 'duel', 'ffa'].includes(format)) throw new Error('invalid format');
+  if (!['all', 'duel', 'ffa', 'team'].includes(format)) throw new Error('invalid format');
   const original = config.scheduleFile ? JSON.parse(fs.readFileSync(resolve(config.scheduleFile), 'utf8')) : makeSchedule(roster).filter((spec) => spec.map.mode === 'standard');
   const schedule = original.filter((spec) => format === 'all' || spec.format === format).map((spec, index) => {
     const count = spec.players.length;

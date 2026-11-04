@@ -1079,11 +1079,11 @@ export function createLocalServer(options = {}) {
       turn: game.referee.turn,
       endedAt: Date.now(),
     };
+    const winningSeats = hasAllies(game.mapSpec.teams) ? game.referee.winners : [winner];
+    if (hasAllies(game.mapSpec.teams)) Object.assign(result, { winningTeam: game.referee.winningTeam, winners: winningSeats });
     room.result = result;
     game.replay.result = result;
     writeJournal(room, { kind: 'result', result });
-    const winningSeats = hasAllies(game.mapSpec.teams) ? game.referee.winners : [winner];
-    if (hasAllies(game.mapSpec.teams)) Object.assign(result, { winningTeam: game.referee.winningTeam, winners: winningSeats });
     for (const seat of winningSeats) {
       const player = room.players[seat];
       if (player?.socket && (!player.resultSent || hasAllies(game.mapSpec.teams))) {

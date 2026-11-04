@@ -5,13 +5,24 @@ import path from 'node:path';
 import os from 'node:os';
 import { createPolicy, assertSupported, verifiedPolicy } from '../practice/profiles.mjs';
 import { Referee } from '../referee-adapter.mjs';
-import { playServerGame } from '../tournament.mjs';
-import { outcomesFor } from '../referee/standings.mjs';
-import { parsePracticeArgs } from '../practice.mjs';
+import { playServerGame, freezeTournament } from '../tournament.mjs';
+import { outcomesFor, buildSummary } from '../referee/standings.mjs';
+import { parsePracticeArgs, startPractice } from '../practice.mjs';
+import { launch } from './support/harness.mjs';
 
 const teamMap = { id: 'team-practice', width: 9, height: 9, generals: [0, 8, 72, 80], mountains: [], cities: [],
   teams: [0, 0, 1, 1], initialTiles: [{ index: 0, owner: 0, armies: 80 }, { index: 8, owner: 1, armies: 80 },
     { index: 72, owner: 2, armies: 80 }, { index: 80, owner: 3, armies: 80 }] };
+
+test('team admission to an existing server requires an already configured lobby', async t => {
+  const h = await launch();
+  t.after(() => h.stop());
+  const session = await startPractice({ serverUrl: h.address.url, room: 'missing-team-room',
+    bots: ['easy', 'naive', 'easy', 'naive'], humanSeats: 0, teams: [0, 0, 1, 1] });
+  t.after(() => session.stop());
+  await assert.rejects(session.joined, /team/);
+  assert.equal(h.server.state.rooms.has('missing-team-room'), false);
+});
 
 test('team practice keeps the frozen policies intact and city-half-1 gated', () => {
   assert.doesNotThrow(() => verifiedPolicy('medium'));
@@ -19,6 +30,25 @@ test('team practice keeps the frozen policies intact and city-half-1 gated', () 
   for (const profile of ['naive', 'easy', 'medium', 'hard']) assert.doesNotThrow(() => assertSupported(profile, { teams: teamMap.teams }));
   assert.throws(() => assertSupported('city-half-1', { teams: teamMap.teams }), /does not support teams/);
   assert.deepEqual(parsePracticeArgs(['--bots', 'hard,medium,easy', '--teams', '1,1,2,2']).teams, [0, 0, 1, 1]);
+});
+
+test('a team-only explicit tournament freezes and reports every winning teammate', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-team-freeze-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const roster = Array.from({ length: 4 }, (_, p) => ({ id: `p${p}`, command: [process.execPath] }));
+  const schedule = [{ id: 'teams', format: 'team', seed: 317, players: roster.map(r => r.id), map: teamMap }];
+  fs.writeFileSync(path.join(dir, 'roster.json'), JSON.stringify(roster));
+  fs.writeFileSync(path.join(dir, 'schedule.json'), JSON.stringify(schedule));
+  const { manifest } = freezeTournament({ rosterFile: 'roster.json', scheduleFile: 'schedule.json', format: 'team', runDir: 'run' }, dir);
+  assert.equal(manifest.schedule.length, 1);
+  const game = { ...manifest.schedule[0], valid: true, teams: teamMap.teams, winner: 0, winningTeam: 0, winners: [0, 1],
+    eliminatedAt: [null, 10, 20, 30], turn: 31, stats: [] };
+  const summary = buildSummary(manifest, [game]);
+  assert.equal(summary.team.find(r => r.id === 'p1').wins, 1);
+  assert.equal(summary.bySeat.team[1].wins, 1);
+  assert.deepEqual(summary.byMap.find(r => r.format === 'team').winners, { p0: 1, p1: 1 });
+  assert.equal(outcomesFor(game, 'p0').survival, 1);
+  assert.equal(summary.byMode.standard.gameCounts.team, 1);
 });
 
 for (const profile of ['naive', 'easy', 'medium', 'hard']) test(`${profile} uses own sources and excludes allied destinations on actual shared-view frames`, async () => {

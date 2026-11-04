@@ -99,7 +99,7 @@ export function standings(games, format, ids, roster = []) {
       winRate: average(outcomes.map((outcome) => outcome.win)), resolvedWinRate: wins + losses ? wins / (wins + losses) : null,
       survivalRate: average(outcomes.map((outcome) => outcome.survival)),
       metricInterval: bootstrap(valid, id, format === 'duel' ? 'points' : 'win'),
-      survivalInterval: format === 'ffa' ? bootstrap(valid, id, 'survival') : undefined,
+      survivalInterval: format !== 'duel' ? bootstrap(valid, id, 'survival') : undefined,
       decisions: steps, steps, pass, passRate: pass !== null && passDecisions ? pass / passDecisions : null,
       passCoverage: { decisions: passDecisions, totalDecisions: steps, ratio: steps ? passDecisions / steps : null,
         stats: passStats.length, totalStats: stats.length },
@@ -146,8 +146,8 @@ function mapRows(games, format) {
     const row = groups.get(key);
     row.games++;
     if (game.winner === null) row.censored++; else row.completed++;
-    const winner = game.winner === null ? null : game.players[game.winner];
-    if (winner) row.winners[winner] = (row.winners[winner] ?? 0) + 1;
+    const winners = game.winner === null ? [] : (game.winners ?? [game.winner]).map(seat => game.players[seat]);
+    for (const winner of winners) if (winner) row.winners[winner] = (row.winners[winner] ?? 0) + 1;
   }
   return [...groups.values()].sort((left, right) => String(left.mapId).localeCompare(String(right.mapId)) || (left.seed ?? 0) - (right.seed ?? 0));
 }
@@ -180,7 +180,7 @@ function anomalies(summary, games, manifest) {
     if ((stat.invalid ?? 0) > 0) list.push({ kind: 'illegal_actions', id: game.id, seat, illegal: stat.invalid, decisions: stat.steps });
     if ((stat.contested ?? 0) > 0) list.push({ kind: 'contested_actions', id: game.id, seat, contested: stat.contested, decisions: stat.steps });
   }
-  for (const [format, rows] of Object.entries({ duel: summary.duel, ffa: summary.ffa })) for (const row of rows) {
+  for (const [format, rows] of Object.entries({ duel: summary.duel, ffa: summary.ffa, ...(summary.team ? { team: summary.team } : {}) })) for (const row of rows) {
     if (row.games && row.metricInterval === null) list.push({ kind: 'insufficient_seed_clusters', format, id: row.id, games: row.games });
   }
   for (const [format, rows] of Object.entries(summary.bySeat)) if (rows.length === 2) {

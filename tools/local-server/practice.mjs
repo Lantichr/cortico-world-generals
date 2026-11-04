@@ -69,7 +69,7 @@ export async function startPractice(options = {}) {
       const response = await fetch(new URL(`api/rooms/${room}`, base), { signal: AbortSignal.timeout(5000) });
       const lobby = response.status === 404 ? null : await response.json();
       if (response.status !== 404 && !response.ok) throw new Error(lobby.error ?? `HTTP ${response.status}`);
-      if (lobby && options.teams && JSON.stringify(lobby.teams ?? Array.from({ length: count }, (_, i) => i)) !== JSON.stringify(teams)) throw new Error('Configure matching teams in the existing server lobby before starting practice');
+      if (options.serverUrl && options.teams && (!lobby || JSON.stringify(lobby.teams ?? Array.from({ length: count }, (_, i) => i)) !== JSON.stringify(teams))) throw new Error('Configure matching teams in the existing server lobby before starting practice');
       if (lobby && lobby.phase !== 'lobby') throw new Error('Room is already playing or ended; select a lobby room');
       const branchLive = Array.isArray(lobby?.branch?.liveSeats) ? lobby.branch.liveSeats.length : null;
       const required = branchLive ?? lobby?.maxPlayers ?? count;

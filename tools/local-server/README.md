@@ -85,6 +85,9 @@ pnpm start:practice --bots city-half-1,hard,medium --room ffa-practice
 # 四种策略直接机机对局；展示网址由命令打印
 pnpm start:practice --bots city-half-1,hard,medium,easy --human-seats 0
 
+# 两队各两席；city-half-1 不参与团队局
+pnpm start:practice --bots hard,medium,easy,naive --human-seats 0 --teams 1,1,2,2
+
 # 加入已启动的本机服务器；真人先加入，并将大厅人数设为总人数
 pnpm start:practice --server http://127.0.0.1:3090/ --bots medium --room 1asu
 
@@ -97,6 +100,7 @@ pnpm start:practice --python /path/to/python
 可重复同一策略名。`--port` 默认 3090，`--tick-ms` 默认 500，`--log-dir` 默认独立的 `data/practice/<id>/`。
 3090 已有服务时使用 `--server`，或指定其他端口；命令不会接管或停止已有服务。
 连接已有服务器不需要本机引擎缓存。
+指定 `--teams` 接入已有服务器时，房间必须已存在，且大厅分队与参数逐席一致。
 `node practice.mjs --list` 列出策略来源，不需要引擎缓存或 Python。
 
 每个陪练使用随机本机身份和独立策略子进程，仅读取自己的雾视野。房间重开后重新初始化策略并投准备票；
@@ -250,7 +254,8 @@ node acceptance/cli.mjs run-all --profiles naive,easy,medium,hard --out ./runs/a
 
 大厅 `mode` 接收 `standard`、`city-state`、`leapfrog`、`defection`，修饰规则各自单独启用。
 `terrain` 接收 `lookouts`、`observatories`、`swamps`、`deserts` 的无重复子集，仅用于 `standard`。
-固定场景把地形索引数组直接写到 `map` 同名字段。模式与特殊地形组合、其他修饰符、隧道、要塞及团队规则均拒绝。
+固定场景把地形索引数组直接写到 `map` 同名字段。上述各模式、单种地形与混合地形均可与团队组合。
+模式与特殊地形组合、其他修饰符、隧道及要塞仍拒绝。陪练的规则支持边界见“独立陪练”。
 
 - City-State：随机地图为每位玩家在王城旁生成一座守军 `-1` 的免费城。固定场景须显式放置免费城；不自动改变导入布局。
 - Leapfrog：夺将后王城移到被夺王城，旧王城变城市；后续观测与城市列表同步更新。
@@ -340,6 +345,9 @@ node tournament.mjs run ./runs/local-test
 init 原样传给适配器；是否应用搜索预算由适配器决定。结果分别记录声明配置和适配器返回的 options，不能仅凭配置判定预算已生效。
 默认赛程只选标准地图，1v1 交换座位、四人 FFA 轮换座位；特殊模式使用显式 scheduleFile。显式 schedule 的 FFA 可为 3–32 人。
 scheduleFile 可指定固定场景赛程，条目使用原有 id、format、seed、players、map 格式。
+团队条目使用 `format: "team"` 与 `map.teams`，配置 `format: "team"` 可仅冻结团队赛程。
+结果保留 `teams`、`winningTeam`、`winners`；统计给获胜队伍各席位记胜，生存分只比较敌方席位，个人淘汰时间另记。
+按地图的 `winners` 同样逐席记胜，因此团队胜者计数之和可大于完成局数。
 
 freeze 生成不可覆盖的 manifest，记录政策、赛程、种子、座位、命令、版本、预算、服务与裁判哈希、命令直接引用文件和 sourceDirs 的哈希。
 请将适配器间接依赖的后端源码目录加入 sourceDirs；未声明的间接依赖不在冻结范围内。配置路径相对配置文件，freeze 后的适配器 cwd 默认配置文件目录。程序化 playServerGame 的默认 cwd 为本工具目录。
@@ -434,12 +442,9 @@ WebSocket、磁盘复盘和 JSDOM 覆盖权限、帧边界、分支房间、持�
 ## 边界
 
 - 仅 WebSocket 传输；不实现 Engine.IO polling。
-- 仅支持上述规则组合和 2–32 人、无队伍；引擎位宽平台上限为 32；生成地图长宽各为 8–64 格。
+- 仅支持上述规则组合和 2–32 席；引擎位宽平台上限为 32；生成地图长宽各为 8–64 格。
 - 不连接正式站、不启动真实 bot、不调用 LLM。
 - 官方回放引擎需要单独准备的固定快照；第三方服务若移除旧版本，需从已有存档导入。
-- 分支房不编辑地图；团队模式暂不提供。分支创建受原局已结束、原参与者身份、房间名不冲突和 `maxRooms` 限制；未连接的分支大厅按 `branchRoomTtlMs` 清理。
+- 分支房不编辑地图，保留原局分队。分支创建受原局已结束、原参与者身份、房间名不冲突和 `maxRooms` 限制；未连接的分支大厅按 `branchRoomTtlMs` 清理。
 - World 连接配置为 `serverUrl: "ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket"`，加入的 room 与网页 `/games/<room>` 一致。
 - 本工具的本机展示页允许操作者查看不同玩家的雾视角，仅适用于本机测试。
-
-
-团队陪练：`pnpm start:practice --bots hard,medium,easy,naive --human-seats 0 --teams 1,1,2,2`。分队按席位一一对应；接入已有服务器时先由房主配置同样分队。团队赛事用format=team，结果含teams、winningTeam、winners；统计给获胜队伍各席位记胜，个人淘汰时间另记。
