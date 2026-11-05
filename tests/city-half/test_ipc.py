@@ -48,8 +48,8 @@ class IpcTest(unittest.TestCase):
         lines = [json.loads(line) for line in stdout.strip().splitlines()]
         by_id = {line["id"]: line for line in lines}
         self.assertTrue(by_id[1]["ready"])
-        self.assertIn("auto", by_id[1]["capabilities"]["goals"])
-        self.assertEqual(by_id[2]["task"]["kind"], "auto")
+        self.assertNotIn("auto", by_id[1]["capabilities"]["goals"])
+        self.assertEqual(by_id[2]["task"]["kind"], "wait")
         self.assertEqual(by_id[3]["task"]["kind"], "capture_city")
         self.assertEqual(by_id[3]["task"]["target"], 4 * 5 + 0)
         self.assertTrue(by_id[4]["closed"])

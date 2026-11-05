@@ -1,7 +1,7 @@
 """S2 execution layer for the pinned Harris Blob.
 
 Current facts (visibility, owner, army, scores) come only from the raw referee
-observation. The Harris Map is used for discovered structure and autonomous play; its fogged
+observation. The Harris Map is used for discovered structure and task routing; its fogged
 tiles retain old owners and armies, so they are historical estimates, never current facts.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from harris_env import (
 )
 from native_candidate import build_native_candidate
 
-SUPPORTED_GOALS = ("auto", "expand", "capture_city", "gather", "defend", "scout", "attack_general")
+SUPPORTED_GOALS = ("expand", "capture_city", "gather", "defend", "scout", "attack_general")
 SUPPORTED_EMPHASIS = ("balanced", "economy", "pressure", "information")
 SUPPORTED_RISK = ("low", "normal", "high")
 MODIFIER_LEAPFROG = 0
@@ -107,9 +107,8 @@ class Constraints:
               require_capture=False):
         """Validate rule legality and hard constraints for one final move.
 
-        require_capture is candidate selection for task attacks: it asks that the chosen split
-        can actually take the destination. It is not a general legality rule, so the autonomous
-        blob may still make a legal weakening attack when no intent/constraints apply.
+        require_capture asks that the chosen split can take the destination. Task candidates
+        may instead select a weakening attack after checking their current-observation budget.
         """
         if not isinstance(move, dict):
             return "strategy_schema"
@@ -184,8 +183,6 @@ class Backend:
         self.known_generals = {}
         self.obs = None
         self.last_rejected_step = None
-        self.last_auto_rejected = None
-        self.last_auto_adjustment = None
         self.turn = 0
         self._plan_budget_remaining = MAX_FRAME_PLAN_NODES
         self._plan_nodes_spent = 0
@@ -218,10 +215,10 @@ class Backend:
             "implementation": IMPLEMENTATION,
             "goals": list(SUPPORTED_GOALS),
             "preferences": {"emphasis": list(SUPPORTED_EMPHASIS), "risk": list(SUPPORTED_RISK),
-                            "emphasis_scope": "one_step_expand_blocked_fallback_auto_with_preferences",
+                            "emphasis_scope": "one_step_expand",
                             "risk_scope": "all_routes_and_final_landings"},
             "constraints": ["avoidTiles", "reserves", "gather_defend_target_hold"],
-            "constraint_scope": "every_submitted_move_including_preemption_and_fallback",
+            "constraint_scope": "every_submitted_task_and_preemption_move",
             "rule_flags": {"leapfrog": self.leapfrog, "defection": self.defection,
                            "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
             "current_facts": "raw_observation",
@@ -777,9 +774,6 @@ class Backend:
     def _ensure_task(self, intent, gamemap):
         goal = intent["goal"]
         kind = goal.get("kind")
-        if kind == "auto":
-            self.task = None
-            return
         mapped = {"capture_city": "capture_city", "gather": "gather", "defend": "defend",
                   "scout": "scout", "attack_general": "capture_general", "expand": "expand"}[kind]
         target = None
@@ -1430,7 +1424,7 @@ class Backend:
             return {"completed": "target_general_captured"}
         return self._capture_toward(gamemap, general, constraints, held, preferences)
 
-    # ---------------------------------------------------------------- auto / fallback
+    # ---------------------------------------------------------------- expansion task
     def _source_garrison_locked(self, gamemap, index):
         tile = self._tile(gamemap, index)
         return bool(tile.isGeneral and tile.isSelf()
@@ -1487,58 +1481,6 @@ class Backend:
     def _valid_move(self, gamemap, move, constraints, held, risk, allow_fog_target=False):
         return constraints.check(self.obs, gamemap, move, held, risk, allow_fog_target)
 
-    def _auto_move(self, gamemap, constraints, allocated, held, preferences):
-        risk = (preferences or {}).get("risk", "normal")
-        self.last_auto_rejected = None
-        self.last_auto_adjustment = None
-        if preferences is not None:
-            preferred = self._one_step(gamemap, constraints, allocated, held, preferences)
-            if preferred:
-                return preferred
-        pure = (constraints.empty() and not allocated and not held and preferences is None)
-        sink = MoveSink()
-        bot_blob.make_move(sink, gamemap)
-        if sink.move is not None:
-            source, destination, half = sink.move
-            move = self._move(self._idx(source), self._idx(destination), half)
-            forced_half = (move["from"], move["to"]) in constraints.half_edges
-            if forced_half and not half:
-                adjusted = self._move(move["from"], move["to"], True)
-                rejected = self._valid_move(gamemap, adjusted, constraints, held, risk)
-                if not pure and self._source_garrison_locked(gamemap, move["from"]):
-                    rejected = rejected or "strategy_general_locked"
-                if rejected is None and move["from"] not in allocated:
-                    sent = _half_armies(self.obs.army(move["from"]), True)
-                    self.last_auto_adjustment = {
-                        "rawProposal": dict(move), "finalMove": dict(adjusted),
-                        "reason": "city_half_only", "sent": sent,
-                        "remaining": self.obs.army(move["from"]) - sent}
-                    return adjusted
-                failure = rejected or "strategy_allocated_source"
-                self.last_auto_rejected = failure
-                self.last_auto_adjustment = {
-                    "rawProposal": dict(move), "finalMove": None,
-                    "reason": "city_half_rejected:" + failure, "rejected": failure}
-                if pure:
-                    return None
-                return self._one_step(gamemap, constraints, allocated, held, preferences,
-                                      respect_garrison=True)
-            rejected = self._valid_move(gamemap, move, constraints, held, risk)
-            if not pure and self._source_garrison_locked(gamemap, move["from"]):
-                rejected = rejected or "strategy_general_locked"
-            if rejected is None and move["from"] not in allocated:
-                return move
-            self.last_auto_rejected = rejected or "strategy_allocated_source"
-            if pure:
-                return self._one_step(gamemap, constraints, allocated, held, preferences,
-                                      respect_garrison=False)
-        if pure:
-            # No intent and no constraints: the pinned blob's wait is the decision. Falling back
-            # here would break same-seed equivalence on legal input.
-            return None
-        return self._one_step(gamemap, constraints, allocated, held, preferences,
-                              respect_garrison=True)
-
     # ---------------------------------------------------------------- main entry
     def step(self, gamemap, observation, context=None, strategy=None):
         started = time.perf_counter()
@@ -1547,8 +1489,6 @@ class Backend:
         self._plan_calls = 0
         self._plan_cache = {}
         self._native_cache = {}
-        self.last_auto_rejected = None
-        self.last_auto_adjustment = None
         if context and context.get("gameId") and context["gameId"] != self.game_id:
             raise ValueError("context_game_mismatch")
         epoch = int(context.get("controlEpoch", self.epoch)) if context else self.epoch
@@ -1621,19 +1561,13 @@ class Backend:
                                  "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
                        "knownGenerals": dict(self.known_generals), "lastRejectedStep": self.last_rejected_step}
         if intent is None:
-            constraints = Constraints()
-            self._apply_half_edges(gamemap, constraints)
-            move = self._auto_move(gamemap, constraints, set(), set(), None)
-            diagnostics["mode"] = "native_auto"
-            diagnostics["cityHalf"] = self._half_edge_diagnostic()
-            return self._response(started, move, None, self._task_payload("auto"), diagnostics)
+            diagnostics["mode"] = "wait"
+            return self._response(started, None, None, self._task_payload("no_intent"), diagnostics)
         if intent.get("unsupported"):
-            self._apply_half_edges(gamemap, intent["constraints"])
-            move = self._auto_move(gamemap, intent["constraints"], set(), set(), None)
+            self._release_task()
             feedback = {"revision": intent["revision"], "status": "blocked", "reason": intent["unsupported"]}
-            diagnostics["mode"] = "constraint_fallback"
-            diagnostics["cityHalf"] = self._half_edge_diagnostic()
-            return self._response(started, move, feedback, self._task_payload("blocked"), diagnostics)
+            diagnostics["mode"] = "wait"
+            return self._response(started, None, feedback, self._task_payload("unsupported_intent"), diagnostics)
         constraints = intent["constraints"]
         self._apply_half_edges(gamemap, constraints)
         preferences = intent["preferences"]
@@ -1642,8 +1576,8 @@ class Backend:
         diagnostics["cityHalf"] = self._half_edge_diagnostic()
         diagnostics["preferences"] = preferences
         if intent["status"] == "completed":
-            move = self._auto_move(gamemap, constraints, set(), set(), preferences)
-            diagnostics["mode"] = "completed_auto" if move else "task_native"
+            move = None
+            diagnostics["mode"] = "wait"
             feedback = {"revision": intent["revision"], "status": "completed", "reason": "goal_observed_complete"}
             task = {"kind": intent["goal"].get("kind"), "target": self._goal_target(intent["goal"]),
                     "phase": "completed", "mainTile": None, "allocatedTiles": []}
@@ -1654,18 +1588,13 @@ class Backend:
             return self._response(started, dict(self.task["pending"]["move"]), feedback,
                                   self._task_payload(self.task["phase"]), diagnostics)
         self._ensure_task(intent, gamemap)
-        if self.task is None:
-            move = self._auto_move(gamemap, constraints, set(), set(), preferences)
-            feedback = {"revision": intent["revision"], "status": "following", "reason": "auto_with_constraints"}
-            diagnostics["mode"] = "constraint_fallback"
-            return self._response(started, move, feedback, self._task_payload("auto"), diagnostics)
         self._ensure_main(gamemap, intent)
         if self._goal_completed(self.task):
             self.completed_revision = intent["revision"]
             task = self.task
             self._release_task()
-            move = self._auto_move(gamemap, constraints, set(), set(), preferences)
-            diagnostics["mode"] = "completed_auto" if move else "task_native"
+            move = None
+            diagnostics["mode"] = "wait"
             feedback = {"revision": intent["revision"], "status": "completed",
                         "reason": "goal_observed_complete:" + task["kind"]}
             return self._response(started, move, feedback,
@@ -1697,8 +1626,8 @@ class Backend:
             self.completed_revision = intent["revision"]
             task = self.task
             self._release_task()
-            move = self._auto_move(gamemap, constraints, set(), set(), preferences)
-            diagnostics["mode"] = "completed_auto" if move else "task_native"
+            move = None
+            diagnostics["mode"] = "wait"
             feedback = {"revision": intent["revision"], "status": "completed", "reason": result["completed"]}
             return self._response(started, move, feedback,
                                   {"kind": task["kind"], "target": task["target"], "phase": "completed",
@@ -1713,13 +1642,8 @@ class Backend:
                                      result.get("reason", "step"))}
             return self._response(started, result["move"], feedback, self._task_payload(self.task["phase"]),
                                   diagnostics)
-        allocated = self._allocated(self.task)
-        move = self._auto_move(gamemap, constraints, allocated, held, preferences)
-        diagnostics["mode"] = "constraint_fallback" if move else result.get("mode", "wait")
-        if not move and held and diagnostics["mode"] == "wait":
-            diagnostics["mode"] = "hold"
-        if move:
-            diagnostics["fallbackMove"] = move
+        move = None
+        diagnostics["mode"] = "wait"
         feedback = {"revision": intent["revision"], "status": "blocked",
                     "reason": "goal:%s;blocked:%s" % (self.task["kind"], result.get("blocked", "no_step"))}
         return self._response(started, move, feedback, self._task_payload("blocked"), diagnostics)
@@ -1758,17 +1682,13 @@ class Backend:
 
     def _task_payload(self, phase):
         if self.task is None:
-            return {"kind": "auto", "target": None, "phase": phase, "mainTile": None, "allocatedTiles": []}
+            return {"kind": "wait", "target": None, "phase": phase, "mainTile": None, "allocatedTiles": []}
         return {"kind": self.task["kind"], "target": self.task["target"], "phase": phase,
                 "mainTile": self.task.get("main"), "allocatedTiles": sorted(self._allocated(self.task)),
                 "route": self._route_summary()}
 
     def _response(self, started, move, feedback, task, diagnostics):
         self._record_city_half(move, diagnostics)
-        if self.last_auto_adjustment and "autoAdjustment" not in diagnostics:
-            diagnostics["autoAdjustment"] = self.last_auto_adjustment
-        if self.last_auto_rejected and "autoRejected" not in diagnostics:
-            diagnostics["autoRejected"] = self.last_auto_rejected
         diagnostics["planning"] = {
             "nodesSpent": self._plan_nodes_spent,
             "calls": self._plan_calls,

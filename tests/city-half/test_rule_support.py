@@ -369,7 +369,7 @@ class PendingRuleTest(unittest.TestCase):
 
 
 class OrdinaryEquivalenceTest(unittest.TestCase):
-    def test_first_frame_and_enemy_general_seen_then_fog_match_pinned_blob(self):
+    def test_general_seen_then_fog_waits_while_reference_would_move(self):
         from adapter import Adapter as S2Adapter
         from reference_adapter import Adapter as ReferenceAdapter
 
@@ -398,7 +398,8 @@ class OrdinaryEquivalenceTest(unittest.TestCase):
             second = (move(ours.step({"observation": observation(202, False)})),
                       move(reference.step({"observation": observation(202, False)})))
             self.assertEqual(first[0], first[1], mode)
-            self.assertEqual(second[0], second[1], mode)
+            self.assertIsNone(second[0], mode)
+            self.assertIsNotNone(second[1], mode)
 
 
 class NativeSwampStepTest(unittest.TestCase):

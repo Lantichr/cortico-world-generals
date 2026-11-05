@@ -181,12 +181,12 @@ describe('packaged city-half-1 Python policy', () => {
     expect(result.status, result.stderr).toBe(0);
   }, 35_000);
 
-  it.each([2, 4])('plays autonomously with %i players and reports native execution', async (players) => {
+  it.each([2, 4])('waits without an intent with %i players', async (players) => {
     const agent = create();
     await agent.decide(observation(1, players), autonomous);
     const { decision, feedback } = await agent.decide(observation(2, players), autonomous);
-    expect(decision.kind).toBe('move');
-    expect(decision.execution).toMatchObject({ mode: 'native_auto' });
+    expect(decision.kind).toBe('wait');
+    expect(decision.execution).toMatchObject({ mode: 'wait', phase: 'no_intent' });
     expect(feedback).toBeNull();
     expect(decision).toMatchObject({ gameId: 'fixture', controlEpoch: 1, basedOnRevision: 2 });
   });

@@ -2,15 +2,17 @@ Owner: `adapter.py`, `backend.py`, `native_candidate.py`, `harris_env.py`, `rpc.
 
 # city-half-1
 
-Implementation: `harris@71e6b58:bot_blob+s2-city-half/1`. Python 3.10+; standard library only.
+Implementation: `harris@71e6b58:s2-city-half-task-only/1`. Python 3.10+; standard library only.
 The World starts `adapter.py` with isolated imports, unbuffered JSONL and bytecode disabled.
 The process has no game connection or LLM client. Its input is the current server view and
 versioned S2 intent; the TypeScript World validates and submits its single next move.
 
-`backend.py` and `native_candidate.py` preserve the evaluated city-half-1 policy. The S2
-execution layer supports auto, expand, capture_city, gather, defend, scout and attack_general.
+`native_candidate.py` preserves task movement selection; `backend.py` runs only explicit tasks. The S2
+execution layer supports expand, capture_city, gather, defend, scout and attack_general.
 It uses Harris routes and move selection, checks reserves and avoided tiles, and can preempt
-tasks for visible emergency defense or an adjacent general capture. Pending moves use army
+unfinished tasks for visible emergency defense or an adjacent general capture. Without an
+unfinished task, or when no task step is available, it waits. It does not call the autonomous
+blob policy for fallback movement. Pending moves use army
 changes to track the task carrier; server processing remains a separate World observation.
 When a visible defense demand exists, a departure from the general to an owned city sends half.
 This rule applies to that directed edge and is unrelated to the City-State game mode.

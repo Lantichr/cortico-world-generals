@@ -38,9 +38,21 @@ export const STRATEGY_INTENT_PROPERTIES = {
   rationale: { type: 'string', maxLength: STRATEGY_INTENT_LIMITS.rationale, description: '简短依据，仅记录解释，不作为代码或动作执行。' },
 };
 
+/** Goal availability and expiry behavior follow the selected executor. */
+export function strategyIntentProperties(allowAuto = true): typeof STRATEGY_INTENT_PROPERTIES {
+  if (allowAuto) return STRATEGY_INTENT_PROPERTIES;
+  const properties = structuredClone(STRATEGY_INTENT_PROPERTIES);
+  properties.expiresTurn.description = '排他上界：到达此 turn 即失效，S1等待新的有效任务。';
+  properties.goal.anyOf[0].properties.kind.enum = ['expand'];
+  properties.goal.description = properties.goal.description.replace('auto/expand', 'expand');
+  return properties;
+}
+
 /** Owns revisions and validity at the tool boundary. A rejection leaves the active intent intact. */
 export class IntentController {
   private state: StrategyIntentState = this.empty('autonomous', null);
+
+  constructor(private readonly allowAuto = true) {}
 
   snapshot(): StrategyIntentState { return structuredClone(this.state); }
 
@@ -51,6 +63,7 @@ export class IntentController {
   submit(args: Record<string, unknown>, observation: AgentObservation): StrategyIntent {
     try {
       const intent = parseIntent(args, observation);
+      if (!this.allowAuto && intent.goal.kind === 'auto') throw new Error('intent_auto_not_supported');
       this.assertAnchor(intent, observation);
       if (intent.basedOnTurn > observation.turn) throw new Error('intent_future_observation');
       if (intent.expiresTurn <= observation.turn || intent.expiresTurn <= intent.basedOnTurn) throw new Error('intent_expired');

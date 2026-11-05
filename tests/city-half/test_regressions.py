@@ -101,7 +101,7 @@ class EpochRevisionTest(unittest.TestCase):
         # A stale snapshot of the old active intent must not revive the task.
         out = h.step(state(active))
         self.assertIsNone(out["strategyFeedback"])
-        self.assertEqual(out["task"]["kind"], "auto")
+        self.assertEqual(out["task"]["kind"], "wait")
 
     def test_context_revision_regression_is_stale(self):
         sim = self._board()
@@ -477,7 +477,7 @@ class ConstraintSchemaTest(unittest.TestCase):
         self.assertEqual(constraints.check(backend.obs, h.adapter.game, move, require_capture=True),
                          "strategy_insufficient_capture")
 
-    def test_auto_rejected_blob_move_is_diagnosed(self):
+    def test_auto_is_blocked_without_an_opportunistic_move(self):
         sim = Sim(5, 5, players=2)
         sim.tile(0, 0, owner=0, army=10, general=0)
         sim.tile(1, 0, owner=0, army=3)
@@ -488,7 +488,8 @@ class ConstraintSchemaTest(unittest.TestCase):
         # rejected proposal must be reported rather than silently replaced.
         out = h.step(state(intent(goal("auto"), revision=1,
                                   constraints={"avoidTiles": [{"x": 0, "y": 0}]})))
-        self.assertIn("autoRejected", out["diagnostics"], out)
+        self.assertIsNone(out["move"], out)
+        self.assertEqual(out["strategyFeedback"]["reason"], "unsupported_goal:auto")
         if out["move"]:
             self.assertNotEqual(out["move"]["from"], sim.idx(0, 0))
 

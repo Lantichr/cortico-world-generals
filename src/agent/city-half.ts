@@ -4,9 +4,9 @@ import type { AgentDecision, AgentObservation, AgentTaskKind, StrategyIntentStat
 import type { StrategyFeedback } from './strategy.ts';
 import { PythonChannel } from './python-channel.ts';
 
-export const CITY_HALF_IMPLEMENTATION = 'harris@71e6b58:bot_blob+s2-city-half/1';
+export const CITY_HALF_IMPLEMENTATION = 'harris@71e6b58:s2-city-half-task-only/1';
 const SCRIPT = fileURLToPath(new URL('./city-half/adapter.py', import.meta.url));
-const TASKS: Record<string, AgentTaskKind> = { auto: 'auto', expand: 'expand', capture_city: 'capture_city',
+const TASKS: Record<string, AgentTaskKind> = { wait: 'wait', expand: 'expand', capture_city: 'capture_city',
   gather: 'gather', defend: 'defend', scout: 'scout', attack_general: 'capture_general', capture_general: 'capture_general' };
 
 /** Owns one Python policy instance per game/control epoch. No game sockets or model calls. */
@@ -91,7 +91,7 @@ export function decodeCityHalfReply(reply: Record<string, unknown>, observation:
     basedOnRevision: observation.revision, observedTurn: observation.turn,
     task: { kind, target: tile(task.target) },
     execution: { mode: diagnostics.mode, phase: task.phase, mainTile: tile(task.mainTile), allocatedTiles: task.allocatedTiles.length },
-    reason: feedback?.reason ?? `city_half:${diagnostics.mode}`,
+    reason: feedback?.reason ?? `city_half:${diagnostics.mode}:${task.phase}`,
     search: { nodes: planning.nodesSpent as number, elapsedMs: reply.computeMs, fallback: diagnostics.mode === 'constraint_fallback' } };
   if (reply.move === null) return { decision: { ...base, kind: 'wait' }, feedback };
   const move = object(reply.move), from = tile(move.from), to = tile(move.to);

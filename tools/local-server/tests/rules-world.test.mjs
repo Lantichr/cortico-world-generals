@@ -55,6 +55,9 @@ for (const rule of ['city-state','leapfrog','defection','lookouts','observatorie
     await opponents[0].waitFor('game_start');await opponents[0].waitFor('game_update');
     let report=await until(async()=>{const s=await status();if(s.error)throw Error(s.error);return s.lastDecision?.observedTurn===1?s:null;},'first S1 decision');
     assert.equal(report.backend,'city-half-1');assert.equal(report.control,'autonomous');
+    assert.equal(report.lastDecision.kind,'wait');
+    await call('set_intent',{gameId:report.gameId,controlEpoch:report.controlEpoch,revision:1,
+      basedOnTurn:1,expiresTurn:100,goal:{kind:'expand'},constraints:{}});
     for(let turn=2;report.lastDecision.kind==='wait'&&turn<=60;turn++) {
       h.server.tick();
       report=await until(async()=>{const s=await status();if(s.error)throw Error(s.error);return s.lastDecision?.observedTurn===turn?s:null;},`decision at ${turn}`);

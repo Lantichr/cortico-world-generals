@@ -3,147 +3,97 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IMPL = os.path.abspath(os.path.join(HERE, "..", "..", "src", "agent", "city-half"))
-for path in (IMPL, HERE):
-    if path not in sys.path:
-        sys.path.insert(0, path)
-
-from harris_env import HARRIS as ADAPTERS  # noqa: E402
-if ADAPTERS not in sys.path:
-    sys.path.insert(0, ADAPTERS)
-
-from reference_adapter import Adapter as OriginalAdapter  # noqa: E402
-from sim import Harness, Sim, goal, intent, state  # noqa: E402
+for path in (os.path.join(HERE, '..', '..', 'src', 'agent', 'city-half'), HERE):
+    sys.path.insert(0, os.path.abspath(path))
+from sim import Harness, Sim, goal, intent, state
 
 
-def static_board(turn):
-    width = height = 7
-    terrain = [-1] * (width * height)
-    armies = [0] * (width * height)
-    terrain[0], armies[0] = 0, 12
-    terrain[1], armies[1] = 0, 5
-    terrain[8], armies[8] = 0, 4
-    terrain[2], armies[2] = -1, 0
-    terrain[48], armies[48] = 1, 12
-    terrain[20], armies[20] = 1, 6
-    return {"width": width, "height": height, "playerIndex": 0, "playerCount": 2, "turn": turn,
-            "armies": armies, "terrain": terrain, "cities": [], "generals": [0, 48],
-            "scores": [{"i": 0, "total": 21, "tiles": 3, "dead": False},
-                       {"i": 1, "total": 18, "tiles": 2, "dead": False}], "teams": [0, 1]}
+def board():
+    sim = Sim(9, 9, players=2)
+    sim.tile(0, 0, owner=0, army=30, general=0)
+    sim.tile(4, 4, owner=0, army=60)
+    sim.tile(4, 5, owner=1, army=2, city=True)
+    sim.tile(8, 8, owner=1, army=10, general=1)
+    return sim
 
 
-class AutoEquivalenceTest(unittest.TestCase):
-    def _moves(self, adapter, strategy=None):
-        moves = []
-        for turn in range(1, 7):
-            request = {"observation": static_board(turn)}
-            if strategy is not None:
-                request["strategy"] = strategy
-            result = adapter.step(request)
-            if result is None:
-                moves.append(None)
-            elif isinstance(result, dict) and "move" in result:
-                moves.append(result["move"])
-            else:
-                moves.append(result)
-        return moves
-
-    def test_no_intent_same_seed_matches_original_blob(self):
-        from adapter import Adapter as S2Adapter
-
-        def normalize(result):
-            if result is None:
-                return None
-            if isinstance(result, dict) and "move" in result:
-                return result["move"]
-            return result
-
-        original = OriginalAdapter()
-        original.init({"gameId": "eq", "playerIndex": 0, "playerCount": 2,
-                       "width": 7, "height": 7, "mode": "standard", "seed": 11})
-        ours = S2Adapter()
-        ours.init({"gameId": "eq", "playerIndex": 0, "playerCount": 2,
-                   "width": 7, "height": 7, "mode": "standard", "seed": 11})
-        for turn in range(1, 7):
-            reference = normalize(original.step({"observation": static_board(turn)}))
-            mine = normalize(ours.step({"observation": static_board(turn)}))
-            self.assertEqual(mine, reference, "turn %d" % turn)
-
-    def test_active_auto_no_constraints_matches_no_intent(self):
-        def build(seed):
-            sim = Sim(7, 7, players=2, seed=seed)
-            sim.tile(0, 0, owner=0, army=12, general=0)
-            sim.tile(1, 0, owner=0, army=5)
-            sim.tile(5, 6, owner=1, army=12, general=1)
-            h = Harness(sim, seed=seed, game_id="eq2")
-            h.prime()
-            return h
-
-        plain = build(13)
-        with_auto = build(13)
-        active = intent(goal("auto"), revision=1)
-        for turn in range(2, 6):
-            left = plain.step()
-            right = with_auto.step(state(active))
-            self.assertEqual(right["move"], left["move"], (turn, left, right))
-            if left["move"]:
-                plain.sim.apply_move(0, left["move"])
-                with_auto.sim.apply_move(0, right["move"])
-            else:
-                plain.sim.advance()
-                with_auto.sim.advance()
-
-    def test_clear_after_auto_returns_to_original(self):
-        def build(seed):
-            sim = Sim(7, 7, players=2, seed=seed)
-            sim.tile(0, 0, owner=0, army=12, general=0)
-            sim.tile(1, 0, owner=0, army=5)
-            sim.tile(5, 6, owner=1, army=12, general=1)
-            h = Harness(sim, seed=seed, game_id="eq3")
-            h.prime()
-            return h
-
-        plain = build(17)
-        with_intent = build(17)
-        active = intent(goal("auto"), revision=3)
-        with_intent.step(state(active))
-        plain.step()
-        with_intent.sim.advance()
-        plain.sim.advance()
-        cleared = {"active": None, "status": "cancelled", "reason": "cleared_by_s2",
-                   "lastRevision": 3, "lastRejection": None}
-        right = with_intent.step(cleared)
-        left = plain.step()
-        self.assertIsNone(right["strategyFeedback"])
-        self.assertEqual(right["task"]["kind"], "auto")
-        self.assertEqual(right["move"], left["move"])
-
-
-    def test_auto_preferences_choose_biased_one_step(self):
-        def board():
-            sim = Sim(9, 9, players=2, seed=23)
-            sim.tile(0, 0, owner=0, army=5, general=0)
-            sim.tile(4, 4, owner=0, army=10)
-            sim.tile(5, 3, owner=0, army=6)
-            sim.tile(5, 4, owner=-1, army=0, city=True)
-            sim.tile(4, 3, owner=1, army=0, city=True)
-            sim.tile(8, 8, owner=1, army=10, general=1)
-            return sim
-
-        economy = board()
-        h = Harness(economy, seed=23)
+class TaskOnlyTest(unittest.TestCase):
+    def test_no_intent_waits_despite_available_city_and_land(self):
+        h = Harness(board())
         h.prime()
-        out = h.step(state(intent(goal("auto"), revision=1,
-                                  preferences={"emphasis": "economy", "risk": "normal"})))
-        self.assertEqual(economy.xy(out["move"]["to"]), (5, 4))
+        for _ in range(5):
+            out = h.play()
+            self.assertIsNone(out['move'])
+            self.assertEqual(out['task']['kind'], 'wait')
+            self.assertEqual(out['task']['phase'], 'no_intent')
 
-        pressure = board()
-        h = Harness(pressure, seed=23)
+    def test_auto_and_unknown_goal_never_run_autonomous_policy(self):
+        h = Harness(board())
         h.prime()
-        out = h.step(state(intent(goal("auto"), revision=1,
-                                  preferences={"emphasis": "pressure", "risk": "normal"})))
-        self.assertEqual(pressure.xy(out["move"]["to"]), (4, 3))
+        for revision, kind in enumerate(('auto', 'teleport'), 1):
+            out = h.play(state(intent(goal(kind), revision=revision)))
+            self.assertIsNone(out['move'])
+            self.assertEqual(out['strategyFeedback']['status'], 'blocked')
+            self.assertEqual(out['strategyFeedback']['reason'], 'unsupported_goal:'+kind)
+
+    def test_no_task_does_not_start_defense_or_adjacent_general_capture(self):
+        for capture in (False, True):
+            sim = board()
+            if capture:
+                sim.tile(4, 5, owner=1, army=2, general=1)
+            else:
+                sim.tile(0, 0, owner=0, army=1, general=0)
+                sim.tile(1, 0, owner=1, army=30)
+                sim.tile(0, 2, owner=0, army=60)
+            h = Harness(sim)
+            h.prime()
+            out = h.step()
+            self.assertIsNone(out['move'])
+            self.assertIsNone(out['strategyFeedback'])
+
+    def test_blocked_attack_keeps_other_unallocated_armies_idle(self):
+        h = Harness(board())
+        h.prime()
+        active = intent(goal('capture_city', (4, 5)), constraints={
+            'avoidTiles': [{'x':4, 'y':5}]})
+        for _ in range(3):
+            out = h.play(state(active))
+            self.assertIsNone(out['move'])
+            self.assertEqual(out['strategyFeedback']['status'], 'blocked')
+
+    def test_completed_target_waits_even_with_other_capture_opportunity(self):
+        sim = board()
+        h = Harness(sim)
+        h.prime()
+        active = intent(goal('capture_city', (4, 5)))
+        first = h.step(state(active))
+        self.assertIsNotNone(first['move'])
+        sim.apply_move(0, first['move'])
+        for _ in range(3):
+            out = h.play(state(active))
+            self.assertIsNone(out['move'])
+            self.assertEqual(out['strategyFeedback']['status'], 'completed')
+
+    def test_clear_expiry_and_invalidation_wait(self):
+        for status in ('cancelled', 'expired', 'invalidated', 'stopped'):
+            sim = board()
+            h = Harness(sim)
+            h.prime()
+            active = intent(goal('capture_city', (4, 5)))
+            self.assertIsNotNone(h.step(state(active))['move'])
+            sim.advance()
+            out = h.step(state(active, status=status))
+            self.assertIsNone(out['move'], (status, out))
+            self.assertEqual(out['task']['phase'], 'no_intent')
+
+    def test_expansion_remains_an_explicit_task(self):
+        h = Harness(board())
+        h.prime()
+        out = h.step(state(intent(goal('expand'), preferences={'emphasis':'economy', 'risk':'normal'})))
+        self.assertIsNotNone(out['move'])
+        self.assertEqual(out['strategyFeedback']['status'], 'following')
+        self.assertEqual(out['task']['kind'], 'expand')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

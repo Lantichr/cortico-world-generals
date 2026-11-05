@@ -1,4 +1,4 @@
-import { STRATEGY_TOOL_DESCRIPTIONS } from './strategy-tools.ts';
+import { strategyToolDescriptions } from './strategy-tools.ts';
 import { hasAllies } from './teams.ts';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import { MoveExecutor } from './agent/executor.ts';
 import type { AgentAction, AgentDecision, AgentFeedback, AgentObservation, AgentReport } from './agent/contracts.ts';
 import { checkStrategyMove } from './agent/strategy.ts';
 import { createStrategyBrief, significantStrategyChange, type StrategyBrief } from './agent/report.ts';
-import { IntentController, STRATEGY_ANCHOR_PROPERTIES, STRATEGY_INTENT_PROPERTIES } from './intent.ts';
+import { IntentController, STRATEGY_ANCHOR_PROPERTIES, strategyIntentProperties } from './intent.ts';
 import { GeneralsViewerServer } from './viewer/server.ts';
 import type { GeneralsViewerSnapshot } from './viewer/contracts.ts';
 
@@ -106,7 +106,7 @@ export class GeneralsWorld implements World {
   private lastFeedback: AgentFeedback | null = null;
   private pendingAction: { action: AgentAction; sourceArmies: number | null; targetArmies: number | null; targetOwner: number | null } | null = null;
   private lastAgentReportAtMs = -Infinity;
-  private readonly intents = new IntentController();
+  private readonly intents: IntentController;
   private lastQueuedBrief: StrategyBrief | null = null;
   private lastRenderedBrief: StrategyBrief | undefined;
   private strategyReportRevision = 0;
@@ -116,6 +116,7 @@ export class GeneralsWorld implements World {
 
   constructor(private readonly cfg: GeneralsConfigSection, private readonly userId: string, private readonly timezone: string) {
     this.cfg = { ...cfg, agent: { ...GENERALS_DEFAULTS.agent, ...cfg.agent }, viewer: { ...GENERALS_DEFAULTS.viewer, ...cfg.viewer } };
+    this.intents = new IntentController(this.cfg.agent.backend !== 'city-half-1');
     this.viewer = new GeneralsViewerServer({ preferredPort: this.cfg.viewer.port, snapshot: () => this.viewerSnapshot() });
     this.client = new GeneralsClient((name, args) => this.onEvent(name, args), (reason) => {
       this.reset('disconnected');
@@ -200,6 +201,8 @@ export class GeneralsWorld implements World {
   }
 
   tools(): ToolDef[] {
+    const taskOnly = this.cfg.agent.backend === 'city-half-1';
+    const descriptions = strategyToolDescriptions(taskOnly);
     const movesProperty = {
       type: 'array', minItems: 1, items: GENERALS_MOVE_SCHEMA,
       description: '按执行顺序给出 {from,to,half}。例如 moves:[{from:{x:0,y:0},to:{x:1,y:0}},{from:{x:1,y:0},to:{x:1,y:1},half:true}]。每步必须共边；from 和 to 内只放 x、y。',
@@ -265,7 +268,7 @@ export class GeneralsWorld implements World {
         const state = this.activeMap();
         return { ...planGather(state, parseGatherOptions(state, args)), moveProgress: this.moveProgress() };
       }),
-      tool('start_agent', 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. S1 chooses goals and plays without model replies. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
+      tool('start_agent', (taskOnly ? 'Delegate one supported game to task-only S1. It waits without an unfinished valid intent, including after completion, clearing or expiry. ' : '') + 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. Legacy chooses goals and plays without model replies; city-half-1 only executes S2 tasks and permitted emergency preemptions. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
         room: { type: 'string', minLength: 1, description: '当前无房间时必填；有房间时只可填当前房间。' },
         forceStart: { type: 'boolean', default: false, description: 'true 表示入房确认后自动投本局开始票；省略时不投。' },
       }, [], (args) => this.startAgent(args)),
@@ -280,9 +283,9 @@ export class GeneralsWorld implements World {
         this.reportAgent(true);
         return { ...this.agentStatus(), clearRequested };
       }),
-      tool('agent_status', STRATEGY_TOOL_DESCRIPTIONS.agentStatus, ['read'], {}, [], () => this.agentStatus()),
-      tool('strategy_brief', STRATEGY_TOOL_DESCRIPTIONS.strategyBrief, ['read'], {}, [], () => this.strategyBrief()),
-      tool('set_intent', STRATEGY_TOOL_DESCRIPTIONS.setIntent, ['act'], STRATEGY_INTENT_PROPERTIES,
+      tool('agent_status', descriptions.agentStatus, ['read'], {}, [], () => this.agentStatus()),
+      tool('strategy_brief', descriptions.strategyBrief, ['read'], {}, [], () => this.strategyBrief()),
+      tool('set_intent', descriptions.setIntent, ['act'], strategyIntentProperties(!taskOnly),
         ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints'], (args) => {
           const observation = this.intentObservation();
           if (this.operatorPaused) throw new Error('Operator paused strategy changes');
@@ -290,7 +293,7 @@ export class GeneralsWorld implements World {
           finally { this.reportAgent(true); }
           return this.strategyBrief();
         }),
-      tool('clear_intent', 'Remove the strategic goal and its hard constraints while S1 continues autonomous play. Requires the current gameId/controlEpoch and a revision strictly greater than intent.lastRevision, so a delayed clear cannot remove a newer plan. Does not stop S1 or clear server moves.', ['act'], STRATEGY_ANCHOR_PROPERTIES,
+      tool('clear_intent', (taskOnly ? 'S1 waits for a new valid task after clearing. ' : '') + 'Remove the strategic goal and its hard constraints; legacy continues autonomous play. Requires the current gameId/controlEpoch and a revision strictly greater than intent.lastRevision, so a delayed clear cannot remove a newer plan. Does not stop S1 or clear server moves.', ['act'], STRATEGY_ANCHOR_PROPERTIES,
         ['gameId', 'controlEpoch', 'revision'], (args) => {
           const observation = this.intentObservation();
           try { this.intents.clear(args, observation); }

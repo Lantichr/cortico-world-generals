@@ -8,7 +8,7 @@ import { EasyPolicy, EASY_OPTIONS } from './easy.mjs';
 import { hasSpecialRules, RULE_COMPATIBILITY, ruleTiles, refreshGeneralHistory } from './rules.mjs';
 
 export const profiles = Object.freeze({
-  'city-half-1': { label: 'CityHalf', implementation: 'harris@71e6b58:bot_blob+s2-city-half/1', specialRules: true },
+  'city-half-1': { label: 'CityHalf-S2', implementation: 'harris@71e6b58:s2-city-half-task-only/1', specialRules: true },
   naive: { label: 'Naive', implementation: 'local-naive/1', specialRules: true },
   easy: { label: 'Easy', implementation: 'local-easy/2', specialRules: true },
   medium: { label: 'Medium', implementation: '45d5572', specialRules: true, frozen: 's1-new' },

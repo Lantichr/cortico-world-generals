@@ -50,6 +50,11 @@ for (const profile of Object.keys(profiles)) test(`${profile} plays through a re
   const result = await playServerGame({ id: `practice-${profile}`, format: 'duel', seed: 101, players: roster.map(r => r.id), map: adjacent },
     roster, dir, { policy: { maxTurns: 30, deadlineMs: 10000, hardWatchdogMs: 15000 } });
   assert.equal(result.valid, true, result.error);
+  if (profile === 'city-half-1') {
+    assert.equal(result.stats[0].moves, 0, 'No S2 intent is supplied by this standalone companion');
+    assert.equal(result.implementations[0], profiles[profile].implementation);
+    return;
+  }
   assert.equal(result.winner, 0, JSON.stringify(result));
   assert.ok(result.stats[0].moves > 0);
   assert.equal(result.implementations[0], profiles[profile].implementation);
@@ -59,7 +64,7 @@ test('all four profiles compete in a four-seat socket tournament without a Perso
   const dir = temp(t), roster = fourProfiles.map(id => ({ id, modes: ['duel', 'ffa'],
     command: [process.execPath, agent, '--profile', id], version: profiles[id].implementation }));
   const map = { id: 'four-practice', width: 3, height: 3, generals: [0, 2, 6, 8], cities: [], mountains: [],
-    initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner ? 5 : 200 })) };
+    initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner === 1 ? 200 : 5 })) };
   const result = await playServerGame({ id: 'four-profiles', format: 'ffa', seed: 102, players: roster.map(r => r.id), map }, roster, dir,
     { policy: { maxTurns: 80, deadlineMs: 10000, hardWatchdogMs: 15000 } });
   assert.equal(result.valid, true, result.error); assert.notEqual(result.winner, null, JSON.stringify(result));
@@ -78,6 +83,15 @@ for (const profile of Object.keys(profiles)) test(`${profile} live companion joi
   human.send('set_force_start', 'practice', true);
   await human.waitFor('game_start'); await human.waitFor('game_update');
   await until(() => trace.some(e => e.kind === 'decision' && e.turn === 1), 'first real decision');
+  if (profile === 'city-half-1') {
+    for (let turn = 2; turn <= 5; turn++) {
+      h.server.tick(); await human.waitFor('game_update');
+      await until(() => trace.some(e => e.kind === 'decision' && e.turn === turn), `idle decision ${turn}`);
+    }
+    assert.equal(companion.stats.sent, 0, 'Task-only city-half has no implicit standalone S2');
+    await companion.stop();
+    return;
+  }
   for (let i = 0; i < 30 && companion.stats.sent === 0; i++) {
     h.server.tick(); const update = await human.waitFor('game_update'), turn = update.args[0].turn;
     await until(() => trace.some(e => e.kind === 'decision' && e.turn === turn), `decision ${turn}`);
@@ -216,7 +230,7 @@ test('machine-only live launcher finishes a four-profile game and releases its o
   const dir = temp(t), trace = [], session = await startPractice({ bots: fourProfiles, humanSeats: 0, port: 0,
     logDir: dir, replayDir: path.join(dir, 'replays'), onEvent: e => trace.push(e),
     serverOptions: { autoTick: false, mapFactory: () => ({ width: 3, height: 3, generals: [0, 2, 6, 8], mountains: [], cities: [],
-      initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner ? 5 : 200 })) }) } });
+      initialTiles: [0, 2, 6, 8].map((index, owner) => ({ index, owner, armies: owner === 1 ? 200 : 5 })) }) } });
   t.after(() => session.stop());
   await session.joined;
   await until(() => trace.filter(e => e.kind === 'started').length === 4, 'four policy starts');

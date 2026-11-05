@@ -39,7 +39,7 @@ describe('default city-half-1 World control with a real Python process', () => {
   const intent = async (revision: number, extra: Record<string, unknown> = {}) => {
     const report = await status();
     return call('set_intent', { gameId: report.gameId, controlEpoch: report.controlEpoch, revision,
-      basedOnTurn: report.observedTurn, expiresTurn: 100, goal: { kind: 'auto' }, constraints: {}, ...extra });
+      basedOnTurn: report.observedTurn, expiresTurn: 100, goal: { kind: 'expand' }, constraints: {}, ...extra });
   };
   async function start() {
     await call('start_agent', { room: 'fixture' });
@@ -101,8 +101,29 @@ describe('default city-half-1 World control with a real Python process', () => {
     expect(attacks()).toHaveLength(1);
   });
 
+  it('waits before an intent and after clear, and preserves the accepted task after auto rejection', async () => {
+    await start();
+    expect((await status()).lastDecision).toMatchObject({ kind: 'wait', task: { kind: 'wait' },
+      execution: { mode: 'wait', phase: 'no_intent' } });
+    expect(attacks()).toHaveLength(0);
+    await intent(1);
+    const rejected = await intent(2, { goal: { kind: 'auto' } }) as { failed: boolean; text: string };
+    expect(rejected.failed).toBe(true);
+    expect(rejected.text).toContain('intent_auto_not_supported');
+    expect((await status()).intent).toMatchObject({ active: { revision: 1, goal: { kind: 'expand' } }, lastRevision: 1 });
+    frame(2);
+    await until(() => attacks().length === 1);
+    const report = await status();
+    await call('clear_intent', { gameId: report.gameId, controlEpoch: report.controlEpoch, revision: 2 });
+    frame(3, { attackIndex: 1 });
+    await until(async () => (await status()).lastDecision?.observedTurn === 3);
+    expect(attacks()).toHaveLength(1);
+    expect((await status()).lastDecision).toMatchObject({ kind: 'wait', execution: { phase: 'no_intent' } });
+  });
+
   it.each(['stop', 'pause', 'intent', 'map'] as const)('discards a delayed real decision after %s changes', async (change) => {
     await start();
+    await intent(1);
     const original = CityHalfAgent.prototype.decide;
     let release!: () => void, computed!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -119,7 +140,7 @@ describe('default city-half-1 World control with a real Python process', () => {
       await ready;
       if (change === 'stop') await call('stop_agent');
       if (change === 'pause') world.onOperatorPausedChanged(true);
-      if (change === 'intent') await intent(1, { constraints: { avoidTiles: [{ x: 0, y: 0 }, { x: 1, y: 0 }] } });
+      if (change === 'intent') await intent(2, { constraints: { avoidTiles: [{ x: 0, y: 0 }, { x: 1, y: 0 }] } });
       if (change === 'map') {
         frame(3);
         await until(async () => (await status()).observedTurn === 3);

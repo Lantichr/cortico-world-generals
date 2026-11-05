@@ -113,3 +113,5 @@ Git 仓还提供独立的[本机游戏服务器](tools/local-server/README.md)�
 ## 许可
 
 [MIT](LICENSE)。这是独立的 generals.io 集成，游戏名称与远端服务归各自权利人所有。
+
+city-half-1 需要明确的 S2 任务，不接受 auto；无任务、任务受阻或完成后等待。任务内集兵和运输及未完成任务期间的紧急抢占保留。legacy 自主行为不变。

@@ -21,7 +21,7 @@ from base.client.constants import (  # noqa: E402
 TILE_LOOKOUT = -5
 TILE_OBSERVATORY = -6
 
-IMPLEMENTATION = "harris@71e6b58:bot_blob+s2-city-half/1"
+IMPLEMENTATION = "harris@71e6b58:s2-city-half-task-only/1"
 UPSTREAM = "harrischristiansen/generals-bot@71e6b582a862d9ae6d8667e1978e5ade908abfd2"
 
 

@@ -30,10 +30,15 @@ phase, main-force position and allocated tile count, dated by the decision turn.
 shows the sent next step and local cursor. Python import or startup failure appears as an S1
 error on the first observation; manual observation and the viewer remain usable.
 
-S2 uses the same seven goals and full-replacement intent contract as legacy. `reserves` and
+S2 selects expand, capture_city, gather, defend, scout or attack_general. The backend rejects
+`auto`; a rejected submission preserves the previous accepted intent and revision. Without
+an active unfinished task, after completion, clearing or expiry, S1 waits for another intent.
+A blocked task retains its target and retries on later observations without autonomous actions.
+Visible emergency general defense and one-step general capture may preempt an unfinished task.
+Task routing, gathering, transport and reinforcement remain available. `reserves` and
 `avoidTiles` remain hard constraints, including during emergency defense. Preferences are
-heuristics. A task may report blocked, preempted or completed while autonomous actions
-continue under the retained constraints. Arbitrary exact transfers, parallel force commands
+heuristics. Completed intents retain their constraints until replacement, clearing or expiry.
+Arbitrary exact transfers, parallel force commands
 and prescribed routes are outside this interface. The fixed backend search limits are
 documented in its [source contract](../src/agent/city-half/README.md);
 `decisionBudgetMs` and `maxSearchNodes` apply only to legacy. `pythonTimeoutMs` is a process
@@ -84,7 +89,7 @@ rc.4 默认使用 `city-half-1`；显式配置的 legacy 保留。重启 World �
 旧配置未指定 backend 时也使用新默认值；若需保留旧策略，在升级前运行不带后端标记的迁移命令，
 将旧默认值写为显式 legacy；`--legacy` 可显式切回旧后端。
 
-S2 仍使用七种结构化目标；摘要新增后端、执行模式、阶段、主力位置和分配格数。
+S2 使用六种具体目标，拒绝 auto；无任务、完成、清除或到期后等待新任务，受阻时保留任务并重试，不自主扩地或攻城。摘要新增后端、执行模式、阶段、主力位置和分配格数。
 紧急防守可抢占任务，但不能静默违反留守和禁行约束。进程出错或超时会停止 S1 并报告错误。
 搜索预算配置只影响 legacy；`pythonTimeoutMs` 是请求超时，不是搜索强度。停止、换局、断线和
 宿主提供的暂停通知都会结束当前 Python 实例。未接入暂停联动时，全局暂停仍不会停止 S1。

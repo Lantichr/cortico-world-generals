@@ -162,3 +162,5 @@ CLI 可用 `--mode scripted|llm`、`--suite all|snapshots|games` 覆盖配置，
 `pnpm test` 不访问真实模型服务；实际 API 调用只由评测 CLI 显式发起。
 
 多模型校准、整轮截止和报告频率扫描使用 `pnpm eval:timing`，见[计时评测](timing-evaluation.md)。原命令也接受 `cycleTimeoutMs`、`s1Backend`、`pythonExecutable` 和 `pythonTimeoutMs`；默认仍为legacy后端。
+
+city-half-1 的无意图纯 S1 对照等待，不代表自主对局基线；应使用明确的脚本 S2 或保留旧版本作对照。其任务受阻、完成、清除或到期后不会自主行动。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentObservation, StrategyIntent } from '../src/agent/contracts.ts';
-import { IntentController, STRATEGY_INTENT_LIMITS } from '../src/intent.ts';
+import { IntentController, STRATEGY_INTENT_LIMITS, strategyIntentProperties } from '../src/intent.ts';
 
 const observation = (): AgentObservation => ({
   gameId: 'fixture', controlEpoch: 2, revision: 4, playerIndex: 0, turn: 10, width: 3, height: 1,
@@ -16,6 +16,18 @@ const intent = (updates: Partial<StrategyIntent> = {}): StrategyIntent => ({
 const args = (value: StrategyIntent): Record<string, unknown> => ({ ...value });
 
 describe('strategic intent boundary', () => {
+  it('rejects auto before replacing a task or consuming its revision on task-only backends', () => {
+    const controller = new IntentController(false), frame = observation(), original = intent();
+    controller.submit(args(original), frame);
+    expect(() => controller.submit(args(intent({ revision: 2, goal: { kind: 'auto' } })), frame)).toThrow('intent_auto_not_supported');
+    expect(controller.snapshot()).toMatchObject({ active: original, lastRevision: 1,
+      lastRejection: { revision: 2, reason: 'intent_auto_not_supported' } });
+    controller.submit(args(intent({ revision: 2, goal: { kind: 'expand' } })), frame);
+    expect(controller.snapshot().lastRevision).toBe(2);
+    expect(strategyIntentProperties(false).goal.anyOf[0].properties.kind.enum).toEqual(['expand']);
+    const legacy = new IntentController();
+    expect(legacy.submit(args(intent({ goal: { kind: 'auto' } })), frame).goal.kind).toBe('auto');
+  });
   it('retains the accepted intent through delayed and malformed replies', () => {
     const controller = new IntentController(), frame = observation(), original = intent();
     controller.submit(args(original), frame);

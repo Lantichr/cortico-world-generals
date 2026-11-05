@@ -47,7 +47,7 @@ Before publication, clone this repository, run `pnpm install`, and select its di
 
 3. Restart the host and read `generals_observe` to verify the connection. If the account needs a username, call `generals_set_username` once with a unique name beginning with `[Bot]`. Registration is confirmed by an empty `error_set_username` server reply, delivered as `generals.account`.
 
-4. For the default S2/S1 workflow, call `generals_start_agent({"room":"your-room","forceStart":true})`. S1 joins the room and votes after admission. It can play without further model replies. As S2, use `generals_strategy_brief` and `generals_set_intent` to select goals; read [the control contract](docs/contracts.md#control-and-strategic-intents) before replacing an intent.
+4. For the default S2/S1 workflow, call `generals_start_agent({"room":"your-room","forceStart":true})`. S1 joins the room and votes after admission. The city-half-1 backend waits until a valid task is submitted and after a task completes or expires. Legacy can play without further model replies. As S2, use `generals_strategy_brief` and `generals_set_intent` to select goals; read [the control contract](docs/contracts.md#control-and-strategic-intents) before replacing an intent.
 
 5. For explicit manual play, call `generals_join_private({"room":"your-room"})`. A `join-requested` phase only confirms the request; wait for `phase=lobby`. A human can join `https://bot.generals.io/games/your-room`. Use `generals_set_force_start({"enabled":true})` to vote to start, then read the map and submit adjacent moves.
 
@@ -57,7 +57,7 @@ Tool examples show names and argument objects, not a separate command-line inter
 
 ## Viewer and configuration
 
-The default S1 backend is `city-half-1`, using the packaged Harris policy and S2 task executor.
+The default S1 backend is `city-half-1`, using packaged Harris routing and the S2 task executor. It requires explicit tasks; auto and autonomous fallback are unavailable.
 An explicit `worlds.generals.agent.backend="legacy"` retains the previous backend.
 Upgrading a config without a backend now selects city-half-1 and requires Python 3.10+.
 See [backend setup and migration](docs/city-half.md) for Python configuration, S2 execution

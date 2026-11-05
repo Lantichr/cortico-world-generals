@@ -30,7 +30,7 @@ export interface CaseResult {
 }
 
 class Session {
-  readonly intents = new IntentController();
+  readonly intents: IntentController;
   observation!: AgentObservation;
   decision: AgentDecision | null = null;
   decisionControl: 'intent' | 'autonomous' | 'preempted' = 'autonomous';
@@ -44,6 +44,7 @@ class Session {
 
   constructor(readonly arena: FfaArena, readonly player: number, readonly gameId: string, readonly agent: SuiteBackend,
     readonly backendName: SuiteConfig['s1Backend'], scenario: Scenario) {
+    this.intents = new IntentController(backendName !== 'city-half-1');
     this.operatorTask = structuredClone(scenario.operatorTask);
     this.observe();
     if (scenario.initialIntent) this.intents.submit(scenario.initialIntent(this.observation), this.observation);

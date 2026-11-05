@@ -1,5 +1,8 @@
 Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `replay-branch.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `practice/rules.mjs`, `practice/rule-policy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
 
+本任务限定分支的 city-half-1 只执行 S2 意图；独立陪练不提供 S2，因此该档等待且不出兵。需要自主陪练时显式选择 hard、medium、easy 或 naive。服务器规则及这些档位不变。
+
+
 # 本机 Generals 兼容服务器 v1
 
 只绑定 `127.0.0.1` 的 HTTP + Engine.IO 4 / Socket.IO 默认命名空间服务。规则结算由

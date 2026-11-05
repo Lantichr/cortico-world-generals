@@ -1,9 +1,9 @@
-import { STRATEGY_TOOL_DESCRIPTIONS } from '../../src/strategy-tools.ts';
+import { strategyToolDescriptions } from '../../src/strategy-tools.ts';
 import { hasAllies, sameTeam } from '../../src/teams.ts';
 import type { AgentObservation, AgentReport, AgentTile } from '../../src/agent/contracts.ts';
 import { resolvePlayerLifecycles } from '../../src/agent/lifecycle.ts';
 import type { StrategyBrief } from '../../src/agent/report.ts';
-import { IntentController, STRATEGY_ANCHOR_PROPERTIES, STRATEGY_INTENT_PROPERTIES } from '../../src/intent.ts';
+import { IntentController, STRATEGY_ANCHOR_PROPERTIES, strategyIntentProperties } from '../../src/intent.ts';
 import { GENERALS_TILE_SCHEMA, parseTiles } from '../../src/moves.ts';
 import { GENERALS_ARMY_LIMITS } from '../../src/state.ts';
 import type { Tool } from './provider.ts';
@@ -63,9 +63,11 @@ function observe(observation: AgentObservation, brief: StrategyBrief, compact: b
 
 /** The arena supplies only this player's view. Mutations use the production intent boundary at execution time. */
 export function createTools(context: SuiteToolsContext): { declarations: Tool[]; execute(name: string, args: Record<string, unknown>): unknown } {
+  const taskOnly = context.status().backend === 'city-half-1';
+  const descriptions = strategyToolDescriptions(taskOnly);
   const declarations = [
-    declaration('strategy_brief', STRATEGY_TOOL_DESCRIPTIONS.strategyBrief),
-    declaration('agent_status', STRATEGY_TOOL_DESCRIPTIONS.agentStatus),
+    declaration('strategy_brief', descriptions.strategyBrief),
+    declaration('agent_status', descriptions.agentStatus),
     declaration('observe', 'Read this player\'s masked map and public scores. raw includes map arrays and selfTiles; compact returns a coordinate grid. Fog markers with ~ show historical features only. Use inspect_tiles for dated history. No hidden armies are inferred.', {
       format: { type: 'string', enum: ['raw', 'compact'], default: 'raw' },
     }),
@@ -76,9 +78,9 @@ export function createTools(context: SuiteToolsContext): { declarations: Tool[];
       side: { type: 'string', enum: ['self', 'enemy', 'all'], default: 'self' },
       limit: { type: 'integer', minimum: 1, maximum: GENERALS_ARMY_LIMITS.max, default: GENERALS_ARMY_LIMITS.default },
     }),
-    declaration('set_intent', STRATEGY_TOOL_DESCRIPTIONS.setIntent,
-      STRATEGY_INTENT_PROPERTIES, ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints']),
-    declaration('clear_intent', 'Clear the strategic goal and all hard constraints while S1 continues autonomous play. Copy current gameId/controlEpoch and use a revision greater than intent.lastRevision. A delayed clear cannot remove a newer intent.',
+    declaration('set_intent', descriptions.setIntent,
+      strategyIntentProperties(context.status().backend !== 'city-half-1'), ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints']),
+    declaration('clear_intent', `Clear the strategic goal and all hard constraints. ${taskOnly ? 'S1 waits for a new valid task.' : 'S1 continues autonomous play.'} Copy current gameId/controlEpoch and use a revision greater than intent.lastRevision. A delayed clear cannot remove a newer intent.`,
       STRATEGY_ANCHOR_PROPERTIES, ['gameId', 'controlEpoch', 'revision']),
   ];
   const execute = (name: string, args: Record<string, unknown>): unknown => {

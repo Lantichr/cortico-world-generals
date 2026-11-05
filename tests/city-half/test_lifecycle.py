@@ -28,7 +28,7 @@ class LifecycleTest(unittest.TestCase):
         active = intent(goal("capture_city", (4, 7)), revision=1, expires=sim.turn)
         out = h.step(state(active))
         self.assertIsNone(out["strategyFeedback"])
-        self.assertEqual(out["task"]["kind"], "auto")
+        self.assertEqual(out["task"]["kind"], "wait")
 
     def test_epoch_change_releases_task(self):
         sim = capture_board()
@@ -39,7 +39,7 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(first["task"]["kind"], "capture_city")
         out = h.step(state(active), context={"gameId": "t", "controlEpoch": 2, "revision": 2})
         self.assertIsNone(out["strategyFeedback"])
-        self.assertEqual(out["task"]["kind"], "auto")
+        self.assertEqual(out["task"]["kind"], "wait")
 
     def test_new_revision_replaces_task(self):
         sim = capture_board()
@@ -60,7 +60,7 @@ class LifecycleTest(unittest.TestCase):
         out = h.step({"active": None, "status": "cancelled", "reason": "cleared_by_s2",
                       "lastRevision": 1, "lastRejection": None})
         self.assertIsNone(out["strategyFeedback"])
-        self.assertEqual(out["task"]["kind"], "auto")
+        self.assertEqual(out["task"]["kind"], "wait")
 
     def test_completed_keeps_constraints(self):
         sim = capture_board()
