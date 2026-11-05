@@ -1,0 +1,29 @@
+{
+  "mode": "llm",
+  "requestBudget": 2000,
+  "models": [
+    {
+      "id": "deepseek-flash-low",
+      "baseUrl": "https://api.deepseek.com",
+      "protocol": "chat_completions",
+      "model": "deepseek-flash",
+      "apiKeyEnv": "CORTICO_GENERALS_EVAL_DEEPSEEK_API_KEY",
+      "thinking": "enabled",
+      "reasoningEffort": "low",
+      "maxTokensParameter": "max_tokens",
+      "maxOutputTokens": 16384
+    },
+    {
+      "id": "qwen-flash-low",
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "protocol": "chat_completions",
+      "model": "qwen3.8-flash",
+      "apiKeyEnv": "CORTICO_GENERALS_EVAL_QWEN_API_KEY",
+      "enableThinking": true,
+      "preserveThinking": true,
+      "reasoningEffort": "low",
+      "maxTokensParameter": "max_completion_tokens",
+      "maxOutputTokens": 16384
+    }
+  ]
+}

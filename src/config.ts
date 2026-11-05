@@ -1,4 +1,5 @@
 import type { ConfigGroup } from 'cortico/core/types.ts';
+import { GENERALS_EVALUATION_DEFAULTS, GENERALS_EVALUATION_LIMITS, type GeneralsEvaluationConfig } from './evaluation-config.ts';
 
 export interface GeneralsConfigSection {
   enabled: boolean;
@@ -6,6 +7,7 @@ export interface GeneralsConfigSection {
   connectTimeoutMs: number;
   snapshotIntervalMs: number;
   viewer: { enabled: boolean; port: number };
+  evaluation?: GeneralsEvaluationConfig;
   agent: {
     backend: 'legacy' | 'city-half-1';
     pythonExecutable: string;
@@ -13,6 +15,7 @@ export interface GeneralsConfigSection {
     decisionBudgetMs: number;
     maxSearchNodes: number;
     reportIntervalMs: number;
+    minReportIntervalMs?: number;
   };
 }
 
@@ -23,8 +26,9 @@ export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   connectTimeoutMs: 15_000,
   snapshotIntervalMs: 2000,
   viewer: { enabled: true, port: 0 },
+  evaluation: { ...GENERALS_EVALUATION_DEFAULTS },
   agent: { backend: 'city-half-1', pythonExecutable: 'python', pythonTimeoutMs: 5000,
-    decisionBudgetMs: 50, maxSearchNodes: 4000, reportIntervalMs: 10_000 },
+    decisionBudgetMs: 50, maxSearchNodes: 4000, reportIntervalMs: 10_000, minReportIntervalMs: 0 },
 };
 
 export const GENERALS_CONFIG_GROUP: ConfigGroup = {
@@ -72,9 +76,21 @@ export const GENERALS_CONFIG_GROUP: ConfigGroup = {
         description: '包括初始化；超时会停止 S1 并报告错误，不会切换后端。过期帧的结果不会发送。',
       },
       'worlds.generals.agent.reportIntervalMs': {
-        type: 'integer', title: 'S2 战略报告间隔（毫秒）', minimum: 1000, maximum: 60_000, 'x-hot': false,
+        type: 'integer', title: 'S2 战略报告间隔（毫秒）', minimum: 1000, maximum: 300_000, 'x-hot': false,
         description: '重要状态变化提前报告；待投递报告合并为最新状态。自动模式的完整地图只归档。',
       },
+      'worlds.generals.agent.minReportIntervalMs': {
+        type: 'integer', title: '重要变化报告最短间隔（毫秒）', minimum: 0, maximum: 300_000, 'x-hot': false,
+        description: '限制游戏更新引起的提前报告；控制切换仍立即报告。0 保留原行为。重启 World 生效。',
+      },
+      ...Object.fromEntries(Object.entries(GENERALS_EVALUATION_LIMITS).map(([key, [minimum, maximum]]) => [
+        `worlds.generals.evaluation.${key}`, { type: 'integer', minimum, maximum, 'x-hot': false,
+          title: `独立评测 · ${{ requestTimeoutMs: '单请求截止（毫秒）', cycleTimeoutMs: '整轮截止（毫秒）',
+            reportIntervalMs: '常规周期间隔（毫秒）', minReportIntervalMs: '事件周期最短间隔（毫秒）',
+            maxToolRounds: '每周期最多请求轮数', maxToolCalls: '每周期最多工具调用', maxContextChars: '上下文字符上限' }[key]}`,
+          description: '供 eval:timing 的 --world-config 读取；不限制 Persona 主模型。保存后下次评测生效。',
+        },
+      ])),
     },
   },
 };

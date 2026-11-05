@@ -1,5 +1,5 @@
 import type { AgentObservation } from '../../src/agent/contracts.ts';
-import { FfaArena } from '../../tests/agent/ffa-arena.ts';
+import { FfaArena, type FfaMove } from '../../tests/agent/ffa-arena.ts';
 
 export interface Scenario {
   id: string;
@@ -11,6 +11,7 @@ export interface Scenario {
   beforeReply?: (arena: FfaArena, player: number) => void;
   /** Operator-authored requirements remain independent of the S1 intent revision. */
   operatorTask?: { instruction: string; targets?: Array<{ x: number; y: number }> };
+  scriptedOpponent?: (arena: FfaArena, elapsedTurns: number) => { moves: Array<FfaMove | null>; skipped: unknown[] };
 }
 
 function owned(arena: FfaArena, player: number, entries: Array<[number, number]>): void {

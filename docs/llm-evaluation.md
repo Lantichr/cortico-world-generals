@@ -160,3 +160,5 @@ CLI 可用 `--mode scripted|llm`、`--suite all|snapshots|games` 覆盖配置，
 本地裁判覆盖局部视野、标准 2/50 turn 产兵、城市、玩家淘汰及兵力继承，并轮转每 turn 的行动先后顺序。它未实现官方依赖解析、网络动作队列或 AFK 判定。固定地图和规则对手也不能证明真人对战强度。
 
 `pnpm test` 不访问真实模型服务；实际 API 调用只由评测 CLI 显式发起。
+
+多模型校准、整轮截止和报告频率扫描使用 `pnpm eval:timing`，见[计时评测](timing-evaluation.md)。原命令也接受 `cycleTimeoutMs`、`s1Backend`、`pythonExecutable` 和 `pythonTimeoutMs`；默认仍为legacy后端。

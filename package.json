@@ -51,6 +51,7 @@
     "check:package": "node --import tsx scripts/check-package.ts",
     "check:host-patch": "node --import tsx scripts/check-host-patch.ts",
     "eval:llm": "node --import tsx scripts/eval-llm.ts",
+    "eval:timing": "node --import tsx scripts/eval-timing.ts",
     "start:server": "pnpm --dir tools/local-server start",
     "test:server": "pnpm --dir tools/local-server test"
   },

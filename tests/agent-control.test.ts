@@ -85,6 +85,27 @@ describe('Generals S1 control over the local protocol', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('throttles changed strategy reports while control changes still report immediately', async () => {
+    await world.stop();
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, viewer: { enabled: false, port: 0 },
+      agent: { ...GENERALS_DEFAULTS.agent, backend: 'legacy', minReportIntervalMs: 60_000 },
+      serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket` }, 'private-fixture-id', 'UTC');
+    await world.start({ store, log: nullLogger(),
+      modelFacts: { model: () => 'fixture', accepts: () => false, contextWindow: () => undefined },
+      pushEvent: async event => store.append({ ...event, origin: event.origin ?? 'external', blobs: undefined }),
+      pushDeferred: spec => { snapshots.push(spec); }, drainPendingEvents: async () => [], blob: () => null, reportUsage: () => {},
+    });
+    await delegate();
+    const reports = () => snapshots.filter(snapshot => snapshot.type === 'generals.strategy').length;
+    const before = reports();
+    await frame(2, { attackIndex: 1 });
+    await frame(3, { attackIndex: 2 });
+    expect((await read()).observedTurn).toBe(3);
+    expect(reports()).toBe(before);
+    await call('stop_agent');
+    expect(reports()).toBeGreaterThan(before);
+  });
+
   it('streams the current S1 plan without map-event throttling and drops stale plans while awaiting feedback', async () => {
     await delegate();
     const url = new URL('/api/state', world.webUi().links![0].href);

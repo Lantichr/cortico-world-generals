@@ -784,7 +784,8 @@ export class GeneralsWorld implements World {
     }
     const brief = this.strategyBrief();
     const change = significantStrategyChange(this.lastQueuedBrief, brief);
-    if (!force && !change && Date.now() - this.lastAgentReportAtMs < this.cfg.agent.reportIntervalMs) return;
+    const elapsed = Date.now() - this.lastAgentReportAtMs;
+    if (!force && elapsed < this.cfg.agent.reportIntervalMs && (!change || elapsed < (this.cfg.agent.minReportIntervalMs ?? 0))) return;
     this.lastAgentReportAtMs = Date.now();
     this.lastQueuedBrief = brief;
     this.emit('agent', { ...this.agentStatus() }, false);

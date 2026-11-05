@@ -10,6 +10,7 @@ export class FfaArena {
   readonly alive: boolean[];
   readonly invalidMoves: number[];
   readonly contestedMoves: number[];
+  readonly lastExecutedMoves: boolean[];
   readonly history: Array<Array<AgentHistory | null>>;
   turn = 0;
   winner: number | null = null;
@@ -20,6 +21,7 @@ export class FfaArena {
     this.alive = spawns.map(() => true);
     this.invalidMoves = spawns.map(() => 0);
     this.contestedMoves = spawns.map(() => 0);
+    this.lastExecutedMoves = spawns.map(() => false);
     this.history = spawns.map(() => Array(this.cells.length).fill(null));
     spawns.forEach((index, player) => {
       Object.assign(this.cells[index], { owner: player, armies: 1, general: player });
@@ -71,6 +73,7 @@ export class FfaArena {
   }
 
   step(moves: Array<FfaMove | null>, order = this.alive.map((_, player) => (player + this.turn) % this.alive.length)): void {
+    this.lastExecutedMoves.fill(false);
     const initialValid = moves.map((move, player) => !move || this.valid(player, move));
     initialValid.forEach((valid, player) => { if (!valid) this.invalidMoves[player]++; });
     const handled = new Set<number>();
@@ -89,6 +92,7 @@ export class FfaArena {
         const selfHeld = this.cells[selfHome].armies - (move.from === selfHome ? sent : 0);
         const enemyHeld = target.armies - (counter.from === enemyHome ? otherSent : 0);
         if (sent > enemyHeld && otherSent > selfHeld) {
+          this.lastExecutedMoves[player] = this.lastExecutedMoves[opponent] = true;
           source.armies -= sent;
           otherSource.armies -= otherSent;
           for (let index = 0; index < this.cells.length; index++) {
@@ -108,6 +112,7 @@ export class FfaArena {
         }
       }
       const sent = move.half ? Math.floor(source.armies / 2) : source.armies - 1;
+      this.lastExecutedMoves[player] = true;
       source.armies -= sent;
       if (target.owner === player) target.armies += sent;
       else if (sent > target.armies) {

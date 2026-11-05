@@ -5,6 +5,7 @@ import { GeneralsWorld } from './world.ts';
 
 const defaults = (): GeneralsConfigSection => ({
   ...GENERALS_DEFAULTS, agent: { ...GENERALS_DEFAULTS.agent }, viewer: { ...GENERALS_DEFAULTS.viewer },
+  evaluation: { ...GENERALS_DEFAULTS.evaluation! },
 });
 
 export const GENERALS: WorldDefinition<GeneralsConfigSection> = {
