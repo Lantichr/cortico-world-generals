@@ -129,6 +129,7 @@ export async function runCase(options: {
   gameId: string; config: SuiteConfig; prompt: string; model?: ModelClient; log?: SuiteLog;
   modelAvailable?: () => boolean;
   prepareS1?: boolean;
+  signal?: AbortSignal;
 }): Promise<CaseResult> {
   const { scenario, config, model, kind, variant } = options;
   const { arena, player } = scenario.create();
@@ -150,6 +151,9 @@ export async function runCase(options: {
   let pending: Promise<void> | null = null, lastReportTurn = -Infinity, beforeReplyDone = false;
   let significantSince: number | null = null;
   const close = new AbortController();
+  const abortCase = () => { session.closed = true; close.abort(); };
+  options.signal?.addEventListener('abort', abortCase, { once: true });
+  if (options.signal?.aborted) abortCase();
   const externalStep = () => {
     if (beforeReplyDone || !scenario.beforeReply) return;
     beforeReplyDone = true;
@@ -170,7 +174,8 @@ export async function runCase(options: {
     const brief = session.deliver();
     let lastPacket = brief;
     lastReportTurn = arena.turn;
-    const messages: Message[] = [{ role: 'system', content: options.prompt }, { role: 'user', content: JSON.stringify(brief) }];
+    const messages: Message[] = [...(options.prompt ? [{ role: 'system' as const, content: options.prompt }] : []),
+      { role: 'user', content: JSON.stringify(brief) }];
     emit('report', { brief, cycleId: id });
     let toolCalls = 0;
     for (let round = 0; round < config.maxToolRounds && result.modelCalls < config.maxModelCalls && !session.closed; round++) {
@@ -264,7 +269,7 @@ export async function runCase(options: {
     pending = cycle().finally(() => { pending = null; });
     return pending;
   };
-  const playable = arena.alive[player] && arena.winner === null;
+  const playable = !session.closed && arena.alive[player] && arena.winner === null;
   if (model && playable) {
     if (kind === 'snapshot' || config.timing === 'paused') await startCycle();
     else startCycle();
@@ -272,7 +277,7 @@ export async function runCase(options: {
 
   const rolloutStartTurn = arena.turn;
   const limit = kind === 'snapshot' ? config.snapshotTurns : config.maxTurns;
-  while (arena.turn - rolloutStartTurn < limit && arena.alive[player] && arena.winner === null) {
+  while (!session.closed && arena.turn - rolloutStartTurn < limit && arena.alive[player] && arena.winner === null) {
     const tickStartedAt = performance.now();
     if (kind === 'game' && model && significantSince === null && significantStrategyChange(session.previousDelivered, session.brief()))
       significantSince = arena.turn;
@@ -302,6 +307,7 @@ export async function runCase(options: {
     }
     session.observe();
     emit('arena_applied', { actionTurn, decision, moves, executed: [...arena.lastExecutedMoves], observation: session.observation,
+      intent: session.intents.snapshot(), decisionControl: session.decisionControl,
       cells: arena.cells, alive: arena.alive, generals: arena.generals });
     if (!arena.alive[player] || arena.winner !== null || arena.turn - rolloutStartTurn >= limit) {
       session.closed = true; close.abort(); break;
@@ -320,6 +326,7 @@ export async function runCase(options: {
   result.ownArmies = arena.cells.filter((cell) => cell.owner === player).reduce((sum, cell) => sum + cell.armies, 0);
   result.homeArmies = arena.generals[player] < 0 ? null : arena.cells[arena.generals[player]].armies;
   result.finalIntent = session.intents.snapshot();
+  options.signal?.removeEventListener('abort', abortCase);
   if (model && scenario.expected) result.referenceChoiceMatch = scenario.expected === 'reject' ? result.boundaryRejected
     : scenario.expected === 'clear_intent' ? result.clearedIntents > 0
       || successfulGoals.some((goal) => goal !== 'gather') && !(result.finalIntent.active?.constraints.reserves?.length)
