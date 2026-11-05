@@ -58,7 +58,9 @@ export function policySource(profile, metadata = {}, roots = {}) {
   const toolDir = roots.toolDir ?? defaultToolDir, repoRoot = roots.repoRoot ?? defaultRepoRoot;
   if (metadata.source?.files) {
     const files = { ...metadata.source.files,
-      'practice/profiles.mjs': digest(fs.readFileSync(path.join(toolDir, 'practice/profiles.mjs'))) };
+      ...relativeFiles(toolDir, ['practice/profiles.mjs', 'practice/rules.mjs',
+        ...(metadata.ruleCompatibility ? ['practice/rule-policy.mjs'] : [])], profile),
+      ...relativeFiles(repoRoot, ['src/teams.ts', 'src/agent/team-policy.ts', 'src/agent/strategy.ts'], profile) };
     return { hash: hashValue(files), files, source: metadata.source };
   }
   if (profile === 'city-half-1') {
@@ -66,7 +68,7 @@ export function policySource(profile, metadata = {}, roots = {}) {
     return { hash: hashValue(files), files, source: null };
   }
   const relative = profile === 'easy'
-    ? ['practice/profiles.mjs', 'practice/easy.mjs']
+    ? ['practice/profiles.mjs', 'practice/easy.mjs', 'practice/rules.mjs']
     : ['practice/profiles.mjs'];
   const files = relativeFiles(toolDir, relative, profile);
   return { hash: hashValue(files), files, source: null };

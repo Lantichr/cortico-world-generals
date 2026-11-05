@@ -1,4 +1,4 @@
-Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `replay-branch.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
+Owner: `server.mjs` (`createLocalServer`, `startLocalServer`, `stopLocalServer`), `rules-engine.mjs`, `maps.mjs`, `scenarios.mjs`, `referee-adapter.mjs`, `replay-store.mjs`, `replay-branch.mjs`, `tournament.mjs`, `socket-client.mjs`, `cli.mjs`, `practice.mjs`, `practice/profiles.mjs`, `practice/companion.mjs`, `practice/easy.mjs`, `practice/rules.mjs`, `practice/rule-policy.mjs`, `acceptance/`, `scripts/migrate-practice-profiles.mjs`, `public/app.js`, `public/editor-host.mjs`, `public/editor.mjs`, `public/editor-model.mjs`.
 
 # 本机 Generals 兼容服务器 v1
 
@@ -108,7 +108,10 @@ pnpm start:practice --python /path/to/python
 策略进程出错会报告并停止本次陪练会话；网络断线在席位宽限期内自动重连。Ctrl+C 停止陪练，以及该命令自己创建的服务器。
 只连接回环 HTTP 服务，不使用正式站账号。
 
-easy、medium、hard 只支持标准与 City-State；不兼容的规则会报错停止，不能通过切换界面选项绕过。
+easy、medium、hard 支持标准、City-State、单独的 Leapfrog/Defection，以及标准下的瞭望塔、天文台、沼泽、沙漠和混合地形；这些规则均可用于团队局。
+它们避开当前或历史已知的塔类建筑，使用共享视野；沼泽每偶数 tick 减兵、沙漠不获每 50 tick 土地增兵，城市和王城仍保留每 2 tick 产兵。迁将后清除旧任务，历史王城在确认新位置后更新。
+Defection 补兵直接读取每帧实况，不搜索未来战损补兵连锁；沼泽归零后的实际归属以下一帧为准。没有新增争夺塔视野、沼泽驻守或 Defection 专项战略。
+medium/hard 的特殊局使用 `local-rules/1` 派生实现，日志 implementation 带该后缀，验收来源哈希包含规则适配文件；冻结源码不变。标准与 City-State 仍直接加载原实现。
 city-half-1 的特殊规则边界与扩展一致。这里只运行各策略的自主部分，没有 S2 模型指挥；
 `decision` 事件保留实际后端返回的任务与执行状态供程序化调用者分析。
 
@@ -118,7 +121,7 @@ easy 以一股主力沿最多 12 步的短路径行动，优先攻击兵力足�
 它保留仍可执行的目标，并只在观测到处理序号推进、来源兵力减少且目的格归己方后更新主力位置。
 附近其他大股兵可沿最多六步的己方路线补到主力，没有多源集兵树。
 
-防守只考虑王城四步内当前可见的敌军，按其中最大一股的行军剩余兵量留守，不汇总多股同时攻击。
+防守只考虑王城四步内当前可见的敌军，按其中最大一股的行军剩余兵量留守，不汇总多股同时攻击；没有利用敌军穿越沼泽的额外损耗降低留兵。
 能直接消灭相邻进攻者时拦截；王城不足时寻找能在最近敌军到达前增援的己方兵源。
 它不估算隐藏兵团，不搜索长期防守方案；路径兵量按当前格子估算，执行前逐步核对。
 naive 可接受服务器支持的特殊规则，但不按特殊机制规划。

@@ -113,14 +113,12 @@ test('medium and hard aliases retain frozen implementations and make the same de
   }
 });
 
-test('city-half and naive accept supported special rules while simple easy and frozen S1 keep their rule gate', () => {
-  for (const name of ['city-half-1', 'naive']) {
+test('every companion and compatibility alias accepts individual rules while rejecting unsupported combinations', () => {
+  for (const name of ['city-half-1', 'naive', 'easy', 'medium', 'hard', 's1-new', 's1-old']) {
     assert.doesNotThrow(() => assertSupported(name, { modifiers: [9] }));
     assert.doesNotThrow(() => assertSupported(name, { modifiers: [], deserts: [1] }));
-  }
-  for (const name of ['easy', 'medium', 'hard', 's1-new', 's1-old']) {
-    assert.throws(() => assertSupported(name, { modifiers: [9] }), /standard and City-State/);
-    assert.throws(() => assertSupported(name, { modifiers: [], deserts: [1] }), /standard and City-State/);
     assert.doesNotThrow(() => assertSupported(name, { modifiers: [1] }));
+    assert.throws(() => assertSupported(name, { modifiers: [9], deserts: [1] }), /Unsupported/);
+    assert.throws(() => assertSupported(name, { modifiers: [0, 9] }), /Unsupported/);
   }
 });

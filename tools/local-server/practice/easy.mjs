@@ -1,4 +1,5 @@
 import { sameTeam } from '../../../src/teams.ts';
+import { ruleProduction } from './rules.mjs';
 /** A basic single-column policy with short routes and visible-threat defense. */
 export const EASY_OPTIONS = Object.freeze({ moveIntervalTurns: 2, maxRouteSteps: 12, visibleThreatSteps: 4 });
 
@@ -16,8 +17,12 @@ function routes(o, from, armies, maxSteps, { ownedOnly = false, blocked = -1 } =
     if (current.path.length > maxSteps) continue;
     for (const tile of neighbors(o, current.tile)) {
       if (seen.has(tile) || !passable(o, tile) || o.terrain[tile] !== o.playerIndex && sameTeam(o.teams, o.terrain[tile], o.playerIndex) || tile === blocked || ownedOnly && o.terrain[tile] !== o.playerIndex) continue;
-      const arriving = o.terrain[tile] === o.playerIndex ? current.armies - 1 + o.armies[tile]
-        : current.armies - 1 - o.armies[tile];
+      const depth = current.path.length;
+      const defenders = o.armies[tile] + (o.ruleTiles && o.terrain[tile] >= 0
+        ? ruleProduction(o.ruleTiles[tile], o.turn, o.turn + depth - 1) : 0);
+      let arriving = o.terrain[tile] === o.playerIndex ? current.armies - 1 + defenders : current.armies - 1 - defenders;
+      if (arriving <= 0) continue;
+      if (o.ruleTiles) arriving += ruleProduction(o.ruleTiles[tile], o.turn + depth - 1, o.turn + depth);
       if (arriving <= 0) continue;
       seen.add(tile); queue.push({ tile, path: [...current.path, tile], armies: arriving });
     }

@@ -270,7 +270,7 @@ test('unsupported modes, remote servers, invalid profiles and missing Python fai
   assert.throws(() => parsePracticeArgs(['--port', 'NaN']), /Invalid/);
   await assert.rejects(startPractice({ bots: ['unknown'] }), /Unknown profile/);
   await assert.rejects(startPractice({ bots: ['constructor'] }), /Unknown profile/);
-  await assert.rejects(createPolicy('s1-old', { modifiers: [9] }), /standard and City-State/);
+  await assert.rejects(createPolicy('s1-old', { modifiers: [1, 9] }), /Unsupported rule combination/);
   await assert.rejects(createPolicy('city-half-1', { width: 3, height: 3, playerCount: 2, playerIndex: 0 },
     { pythonExecutable: 'missing-practice-python' }), /Python 3.10/);
 });

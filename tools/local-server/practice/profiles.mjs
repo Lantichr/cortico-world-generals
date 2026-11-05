@@ -5,13 +5,14 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { register } from 'tsx/esm/api';
 import { EasyPolicy, EASY_OPTIONS } from './easy.mjs';
+import { hasSpecialRules, RULE_COMPATIBILITY, ruleTiles, refreshGeneralHistory } from './rules.mjs';
 
 export const profiles = Object.freeze({
   'city-half-1': { label: 'CityHalf', implementation: 'harris@71e6b58:bot_blob+s2-city-half/1', specialRules: true },
   naive: { label: 'Naive', implementation: 'local-naive/1', specialRules: true },
-  easy: { label: 'Easy', implementation: 'local-easy/2', specialRules: false },
-  medium: { label: 'Medium', implementation: '45d5572', specialRules: false, frozen: 's1-new' },
-  hard: { label: 'Hard', implementation: '6feaa73+minimal-ffa@22c9f9b', specialRules: false, frozen: 's1-old' },
+  easy: { label: 'Easy', implementation: 'local-easy/2', specialRules: true },
+  medium: { label: 'Medium', implementation: '45d5572', specialRules: true, frozen: 's1-new' },
+  hard: { label: 'Hard', implementation: '6feaa73+minimal-ffa@22c9f9b', specialRules: true, frozen: 's1-old' },
 });
 export const profileAliases = Object.freeze({ 's1-new': 'medium', 's1-old': 'hard' });
 export function resolveProfile(profile) {
@@ -77,6 +78,7 @@ export async function createPolicy(profile, init, options = {}) {
     || !Number.isSafeInteger(config.maxSearchNodes) || config.maxSearchNodes < 1 || config.maxSearchNodes > 100000
     || !Number.isSafeInteger(config.pythonTimeoutMs) || config.pythonTimeoutMs < 100 || config.pythonTimeoutMs > 60000)
     throw new Error('Invalid decision or Python budget');
+  const special = profile !== 'city-half-1' && profile !== 'naive' && hasSpecialRules(init);
   let policy, manifest, deregister, planningView;
   try {
     if (profile === 'city-half-1' || profiles[profile].frozen) deregister = register();
@@ -88,14 +90,17 @@ export async function createPolicy(profile, init, options = {}) {
       policy = new CityHalfAgent(config);
     } else if (profiles[profile].frozen) {
       const frozen = verifiedPolicy(profile); manifest = frozen.manifest;
-      const { GeneralsAgent } = await import(frozen.entry.href);
+      const { GeneralsAgent } = special ? (await import('./rule-policy.mjs')).loadRulePolicy(frozen) : await import(frozen.entry.href);
       policy = new GeneralsAgent(config);
       ({ teamPlanningView: planningView } = await import('../../../src/agent/team-policy.ts'));
     } else if (profile === 'easy') policy = new EasyPolicy();
   } catch (error) { deregister?.(); throw error; }
   const history = Array(init.width * init.height).fill(null);
+  let home = -1;
   return {
-    metadata: { profile, requestedProfile, implementation: profiles[profile].implementation, ...(manifest ? { source: manifest } : {}),
+    metadata: { profile, requestedProfile, implementation: profiles[profile].implementation + (special ? `+${RULE_COMPATIBILITY}` : ''), ...(manifest ? { source: manifest } : {}),
+      ...(special ? { ruleCompatibility: RULE_COMPATIBILITY,
+        ruleAssumptions: ['replan_after_general_relocation', 'observed_defection_credits_only', 'no_future_combat_credit_search'] } : {}),
       options: profile === 'naive' ? { moveIntervalTurns: 4, minArmies: 6 }
         : profile === 'easy' ? EASY_OPTIONS
         : profile === 'city-half-1' ? { pythonExecutable: config.pythonExecutable, pythonTimeoutMs: config.pythonTimeoutMs }
@@ -107,16 +112,27 @@ export async function createPolicy(profile, init, options = {}) {
         throw new Error('Observation dimensions changed');
       const start = performance.now();
       if (profile === 'naive') return { move: naiveMove(o), computeMs: performance.now() - start, reason: 'naive_local_expansion' };
-      if (profile === 'easy') return { ...policy.step(o), computeMs: performance.now() - start };
+      if (special && o.generals[init.playerIndex] >= 0) {
+        const currentHome = o.generals[init.playerIndex];
+        if (home >= 0 && home !== currentHome) {
+          if (profile === 'easy') policy = new EasyPolicy();
+          else policy.reset();
+        }
+        home = currentHome;
+      }
+      if (profile === 'easy') return { ...policy.step(special ? { ...o, ruleTiles: ruleTiles(o) } : o), computeMs: performance.now() - start };
+      const features = special ? ruleTiles(o) : null;
       const cities = new Set(o.cities), generals = new Set(o.generals.filter(i => i >= 0));
       const tiles = o.terrain.map((terrain, index) => {
         const visible = terrain !== -3 && terrain !== -4, usable = visible && ![-2, -5, -6].includes(terrain);
         const tile = { index, x: index % o.width, y: Math.floor(index / o.width), visible, terrain,
           owner: usable && terrain >= 0 ? terrain : null, armies: usable ? o.armies[index] : null,
-          city: usable ? cities.has(index) : null, general: usable ? generals.has(index) : null, tunnelLimit: usable ? 0 : null };
+          city: usable ? cities.has(index) : null, general: usable ? generals.has(index) : null, tunnelLimit: usable ? 0 : null,
+          ...(features ? { swamp: features[index].swamp, desert: features[index].desert } : {}) };
         if (visible) history[index] = { ...tile, lastSeenTurn: o.turn };
         return tile;
       });
+      if (special) refreshGeneralHistory(history, o.generals);
       const observation = { ...o, gameId: init.gameId, controlEpoch: 1, revision: o.turn + 1,
         playerIndex: init.playerIndex, tiles, history: structuredClone(history) };
       const teamView = planningView?.(observation);
