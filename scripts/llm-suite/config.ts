@@ -63,7 +63,7 @@ export function parseConfig(input: unknown): SuiteConfig {
     const model = config.model;
     if (!model || typeof model !== 'object' || Array.isArray(model)
       || Object.keys(model).some((key) => !['baseUrl', 'model', 'protocol', 'apiKeyEnv', 'maxOutputTokens', 'maxTokensParameter',
-        'reasoningEffort', 'thinking', 'enableThinking', 'thinkingBudget', 'preserveThinking'].includes(key))
+        'reasoningEffort', 'thinking', 'enableThinking', 'thinkingBudget', 'preserveThinking', 'userAgent', 'sessionHeader'].includes(key))
       || typeof model.baseUrl !== 'string' || typeof model.model !== 'string' || !model.model.trim()
       || !['chat_completions', 'responses', 'gemini_interactions'].includes(model.protocol)
       || !Number.isSafeInteger(model.maxOutputTokens) || model.maxOutputTokens < 1

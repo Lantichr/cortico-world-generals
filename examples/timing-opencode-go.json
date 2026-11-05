@@ -1,0 +1,19 @@
+{
+  "mode": "llm",
+  "requestBudget": 2000,
+  "backends": ["city-half-1"],
+  "models": [
+    {
+      "id": "opencode-go-deepseek-v4_1-flash-low",
+      "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+      "protocol": "chat_completions",
+      "model": "deepseek-v4.1-flash",
+      "apiKeyEnv": "CORTICO_GENERALS_EVAL_OPENCODE_GO_API_KEY",
+      "reasoningEffort": "low",
+      "maxTokensParameter": "max_tokens",
+      "maxOutputTokens": 16384,
+      "userAgent": "cortico-generals-eval/0.1.0",
+      "sessionHeader": "x-opencode-session"
+    }
+  ]
+}

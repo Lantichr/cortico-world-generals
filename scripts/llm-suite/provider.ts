@@ -1,4 +1,5 @@
 import { geminiRequest, parseGeminiReply } from './gemini.ts';
+import { randomUUID } from 'node:crypto';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'gemini_interactions';
 export interface HttpModelOptions {
@@ -13,6 +14,8 @@ export interface HttpModelOptions {
   enableThinking?: boolean;
   thinkingBudget?: number;
   preserveThinking?: boolean;
+  userAgent?: string;
+  sessionHeader?: string;
 }
 
 export type Message = {
@@ -43,7 +46,7 @@ export type Reply = {
 };
 
 export interface ModelClient {
-  complete(messages: Message[], tools: Tool[], signal: AbortSignal): Promise<Reply>;
+  complete(messages: Message[], tools: Tool[], signal: AbortSignal, context?: { sessionId: string }): Promise<Reply>;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -158,6 +161,8 @@ export function createHttpModel(options: HttpModelOptions): ModelClient {
   const protocol = options.protocol ?? 'chat_completions';
   if (!['chat_completions', 'responses', 'gemini_interactions'].includes(protocol)
     || typeof options.model !== 'string' || !options.model.trim()
+    || options.userAgent !== undefined && (typeof options.userAgent !== 'string' || !options.userAgent.trim() || /[\r\n]/.test(options.userAgent))
+    || options.sessionHeader !== undefined && (typeof options.sessionHeader !== 'string' || !/^x-[a-z0-9-]+$/.test(options.sessionHeader))
     || !Number.isSafeInteger(options.maxOutputTokens) || options.maxOutputTokens <= 0
     || options.reasoningEffort !== undefined && (typeof options.reasoningEffort !== 'string'
       || !/^[a-z][a-z0-9_]{0,31}$/.test(options.reasoningEffort))
@@ -178,8 +183,9 @@ export function createHttpModel(options: HttpModelOptions): ModelClient {
     throw new Error('Invalid model request configuration.');
   }
   const url = endpoint(options.baseUrl, protocol);
+  const fallbackSessionId = randomUUID();
   return {
-    async complete(messages, tools, signal) {
+    async complete(messages, tools, signal, context) {
       const body = protocol === 'gemini_interactions' ? geminiRequest(messages, tools, options)
         : protocol === 'responses'
           ? { model: options.model, input: responseInput(messages), stream: false, store: false,
@@ -198,7 +204,10 @@ export function createHttpModel(options: HttpModelOptions): ModelClient {
       try {
         response = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(options.apiKey
+          headers: { 'Content-Type': 'application/json',
+            ...(options.userAgent ? { 'User-Agent': options.userAgent } : {}),
+            ...(options.sessionHeader ? { [options.sessionHeader]: context?.sessionId ?? fallbackSessionId } : {}),
+            ...(options.apiKey
             ? protocol === 'gemini_interactions' ? { 'x-goog-api-key': options.apiKey } : { Authorization: `Bearer ${options.apiKey}` } : {}) },
           body: JSON.stringify(body),
           signal,

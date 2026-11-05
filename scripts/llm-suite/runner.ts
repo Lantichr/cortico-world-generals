@@ -112,7 +112,7 @@ async function complete(model: ModelClient, messages: Message[], session: Sessio
     controller.signal.addEventListener('abort', onAbort, { once: true });
   });
   try {
-    const request = model.complete(messages, session.tools.declarations, controller.signal);
+    const request = model.complete(messages, session.tools.declarations, controller.signal, { sessionId: session.gameId });
     session.modelRequestsInFlight++;
     request.then(() => session.modelRequestsInFlight--, () => session.modelRequestsInFlight--);
     return await Promise.race([request, aborted]);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { createHttpModel, type HttpModelOptions, type Message, type Tool } from '../../scripts/llm-suite/provider.ts';
@@ -7,7 +7,7 @@ import { createHttpModel, type HttpModelOptions, type Message, type Tool } from 
 type Received = { path: string; authorization: string | undefined; body: Record<string, unknown> };
 const servers: Server[] = [];
 
-async function serve(handler: (request: Received, response: ServerResponse) => void) {
+async function serve(handler: (request: Received, response: ServerResponse, headers: IncomingHttpHeaders) => void) {
   const requests: Received[] = [];
   let received!: (request: Received) => void;
   const firstRequest = new Promise<Received>((resolve) => { received = resolve; });
@@ -18,7 +18,7 @@ async function serve(handler: (request: Received, response: ServerResponse) => v
       body: JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown> };
     requests.push(entry);
     received(entry);
-    handler(entry, response);
+    handler(entry, response, request.headers);
   });
   servers.push(server);
   server.listen(0, '127.0.0.1');
@@ -44,6 +44,22 @@ afterEach(async () => {
 });
 
 describe('standalone model HTTP adapter', () => {
+  it('keeps a conversation header across tool rounds and separates games on the same client', async () => {
+    const headers: IncomingHttpHeaders[] = [];
+    const server = await serve((_, response, received) => { headers.push(received); send(response, textReply); });
+    const client = createHttpModel({ baseUrl: server.baseUrl, model: 'fixture-strategist', maxOutputTokens: 100,
+      userAgent: 'fixture-client/1', sessionHeader: 'x-client-session' });
+    const signal = new AbortController().signal;
+    await client.complete([{ role: 'user', content: 'first round' }], [], signal, { sessionId: 'game-alpha' });
+    await client.complete([{ role: 'user', content: 'tool continuation' }], [], signal, { sessionId: 'game-alpha' });
+    await client.complete([{ role: 'user', content: 'new game' }], [], signal, { sessionId: 'game-beta' });
+    expect(headers.map(header => header['x-client-session'])).toEqual(['game-alpha', 'game-alpha', 'game-beta']);
+    expect(headers.every(header => header['user-agent'] === 'fixture-client/1')).toBe(true);
+    await client.complete([], [], signal);
+    await client.complete([], [], signal);
+    expect(headers[3]['x-client-session']).toBe(headers[4]['x-client-session']);
+    expect(headers[3]['x-client-session']).not.toBe('game-alpha');
+  });
   it('transmits the conversation and tool schemas and preserves raw tool arguments', async () => {
     const rawArguments = '{ "player": ';
     const toolCall = { id: 'call-1', type: 'function' as const, function: { name: 'generals_set_intent', arguments: rawArguments } };

@@ -164,3 +164,21 @@ CLI 可用 `--mode scripted|llm`、`--suite all|snapshots|games` 覆盖配置，
 多模型校准、整轮截止和报告频率扫描使用 `pnpm eval:timing`，见[计时评测](timing-evaluation.md)。原命令也接受 `cycleTimeoutMs`、`s1Backend`、`pythonExecutable` 和 `pythonTimeoutMs`；默认仍为legacy后端。
 
 city-half-1 的无意图纯 S1 对照等待，不代表自主对局基线；应使用明确的脚本 S2 或保留旧版本作对照。其任务受阻、完成、清除或到期后不会自主行动。
+
+## OpenCode Go
+
+`examples/llm-suite-opencode-go.json` and `examples/timing-opencode-go.json` select
+`deepseek-v4.1-flash` through Chat Completions at
+`https://opencode.ai/inference/go/openai/v1`. The key is read from
+`CORTICO_GENERALS_EVAL_OPENCODE_GO_API_KEY`; never put its value in a JSON config.
+A local ignored `.env` can be loaded with Node `--env-file=<path>` before `--import tsx`.
+
+`userAgent` supplies the client's own identity. `sessionHeader` names an `x-*` conversation
+header; the runner supplies one stable game ID across S2 cycles and tool continuations,
+including timing evaluation wrappers. A new game uses a different ID. Direct adapter callers
+without a context use a client-instance ID. These fields are optional for other endpoints.
+
+The [Go documentation](https://opencode.ai/v2/docs/console/go/) lists the model ID and endpoint.
+DeepSeek access may require enabling Global in the workspace Privacy region settings.
+Go is designed for coding-agent traffic; availability for game S2 requests is determined by
+the service. The client identifies itself as `cortico-generals-eval`, with no client impersonation.

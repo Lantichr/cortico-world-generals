@@ -39,16 +39,16 @@ export async function runTimingBenchmark(options: { config: TimingConfig; outDir
   const disabledProfiles: Record<string, string> = Object.create(null);
   let used = 0, delayIndex = 0;
   const emit: SuiteLog = event => { appendFileSync(file, JSON.stringify(event) + '\n'); options.log?.(event); };
-  const wrapped = clients.map((client, index) => ({ async complete(messages, tools, signal) {
+  const wrapped = clients.map((client, index) => ({ async complete(messages, tools, signal, context) {
     if (used >= config.requestBudget) throw new Error('Timing request budget exhausted');
     used++;
     // A scripted reply is computed from request-time facts, then delivered after the sampled delay.
     if (config.mode === 'scripted' && config.injectedDelaysMs.length) {
-      const reply = await client.complete(messages, tools, signal);
+      const reply = await client.complete(messages, tools, signal, context);
       await delay(config.injectedDelaysMs[delayIndex++ % config.injectedDelaysMs.length], undefined, { signal });
       return reply;
     }
-    try { return await client.complete(messages, tools, signal); }
+    try { return await client.complete(messages, tools, signal, context); }
     catch (error) {
       const code = error instanceof Error ? error.message.match(/^Model request failed \(HTTP (400|401|403|404)\)\.$/)?.[1] : undefined;
       if (code) disabledProfiles[profiles[index].id] = `HTTP ${code}`;
