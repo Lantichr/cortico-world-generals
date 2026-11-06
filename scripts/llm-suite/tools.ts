@@ -9,6 +9,7 @@ import { GENERALS_ARMY_LIMITS } from '../../src/state.ts';
 import type { Tool } from './provider.ts';
 
 export interface SuiteToolsContext {
+  taskOnly?: boolean;
   observation: () => AgentObservation;
   status: () => AgentReport;
   brief: () => StrategyBrief;
@@ -63,7 +64,7 @@ function observe(observation: AgentObservation, brief: StrategyBrief, compact: b
 
 /** The arena supplies only this player's view. Mutations use the production intent boundary at execution time. */
 export function createTools(context: SuiteToolsContext): { declarations: Tool[]; execute(name: string, args: Record<string, unknown>): unknown } {
-  const taskOnly = context.status().backend === 'city-half-1';
+  const taskOnly = context.taskOnly ?? context.status().backend === 'city-half-1';
   const descriptions = strategyToolDescriptions(taskOnly);
   const declarations = [
     declaration('strategy_brief', descriptions.strategyBrief),
@@ -79,7 +80,7 @@ export function createTools(context: SuiteToolsContext): { declarations: Tool[];
       limit: { type: 'integer', minimum: 1, maximum: GENERALS_ARMY_LIMITS.max, default: GENERALS_ARMY_LIMITS.default },
     }),
     declaration('set_intent', descriptions.setIntent,
-      strategyIntentProperties(context.status().backend !== 'city-half-1'), ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints']),
+      strategyIntentProperties(!taskOnly), ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints']),
     declaration('clear_intent', `Clear the strategic goal and all hard constraints. ${taskOnly ? 'S1 waits for a new valid task.' : 'S1 continues autonomous play.'} Copy current gameId/controlEpoch and use a revision greater than intent.lastRevision. A delayed clear cannot remove a newer intent.`,
       STRATEGY_ANCHOR_PROPERTIES, ['gameId', 'controlEpoch', 'revision']),
   ];

@@ -53,6 +53,7 @@
     "eval:llm": "node --import tsx scripts/eval-llm.ts",
     "eval:timing": "node --import tsx scripts/eval-timing.ts",
     "eval:prompts": "node --import tsx scripts/eval-prompts.ts",
+    "eval:round-robin": "node --import tsx scripts/eval-round-robin.ts",
     "start:server": "pnpm --dir tools/local-server start",
     "test:server": "pnpm --dir tools/local-server test"
   },

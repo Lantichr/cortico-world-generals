@@ -29,7 +29,7 @@ export interface CaseResult {
   eventToCycleStartTurns: number[];
 }
 
-class Session {
+export class EvaluationSession {
   readonly intents: IntentController;
   observation!: AgentObservation;
   decision: AgentDecision | null = null;
@@ -43,13 +43,13 @@ class Session {
   readonly operatorTask: Scenario['operatorTask'];
 
   constructor(readonly arena: FfaArena, readonly player: number, readonly gameId: string, readonly agent: SuiteBackend,
-    readonly backendName: SuiteConfig['s1Backend'], scenario: Scenario) {
-    this.intents = new IntentController(backendName !== 'city-half-1');
+    readonly backendName: SuiteConfig['s1Backend'], scenario: Scenario, taskOnly = backendName === 'city-half-1') {
+    this.intents = new IntentController(!taskOnly);
     this.operatorTask = structuredClone(scenario.operatorTask);
     this.observe();
     if (scenario.initialIntent) this.intents.submit(scenario.initialIntent(this.observation), this.observation);
     this.tools = createTools({ observation: () => this.observation, status: () => this.status(),
-      brief: () => this.deliver(), intents: this.intents });
+      brief: () => this.deliver(), intents: this.intents, taskOnly });
   }
   observe(): void {
     this.observation = { ...this.arena.observe(this.player), gameId: this.gameId };
@@ -99,7 +99,7 @@ class Session {
   }
 }
 
-async function complete(model: ModelClient, messages: Message[], session: Session, config: SuiteConfig,
+export async function completeModelRequest(model: ModelClient, messages: Message[], session: EvaluationSession, config: SuiteConfig,
   close: AbortSignal): Promise<Awaited<ReturnType<ModelClient['complete']>>> {
   if (close.aborted) throw new Error(typeof close.reason === 'string' ? close.reason : 'case_ended');
   const controller = new AbortController();
@@ -135,7 +135,7 @@ export async function runCase(options: {
   const { arena, player } = scenario.create();
   const startedAt = performance.now(), startTurn = arena.turn;
   const backend = await createSuiteBackend(config);
-  const session = new Session(arena, player, options.gameId, backend, config.s1Backend, scenario);
+  const session = new EvaluationSession(arena, player, options.gameId, backend, config.s1Backend, scenario);
   try {
   const emit = (event: string, data: Record<string, unknown> = {}) => options.log?.({ kind: event, gameId: options.gameId,
     turn: arena.turn, at: new Date().toISOString(), ...data });
@@ -186,7 +186,7 @@ export async function runCase(options: {
       emit('model_request', { call, observedTurn, messages, cycleId: id });
       let reply: Awaited<ReturnType<ModelClient['complete']>>;
       try {
-        reply = await complete(model!, messages, session, config, signal);
+        reply = await completeModelRequest(model!, messages, session, config, signal);
         if (performance.now() >= deadline || signal.aborted) throw new Error(close.signal.aborted ? 'case_ended' : 'cycle_timeout');
       }
       catch (error) {
