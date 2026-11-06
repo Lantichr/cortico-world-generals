@@ -8,6 +8,9 @@ Python 3.10 or later must be available to the host process;
 `pythonExecutable` accepts a command name or full executable path, with no shell arguments.
 No pip packages are needed. Tools, account configuration and one-game delegation stay the same.
 
+The isolated Python subprocess uses explicit UTF-8 mode for JSONL stdin and stdout,
+independent of the Windows locale. Intent text and escaped quotes retain their original bytes.
+
 ```json
 {
   "worlds": {

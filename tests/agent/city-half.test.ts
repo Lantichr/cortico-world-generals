@@ -220,6 +220,20 @@ describe('packaged city-half-1 Python policy', () => {
 });
 
 describe('Python protocol failures', () => {
+  it('round-trips Chinese quotes and large Unicode requests independently of the Windows locale', async () => {
+    const channel = new PythonChannel(GENERALS_DEFAULTS.agent.pythonExecutable,
+      fileURLToPath(new URL('../fixtures/python-utf8.py', import.meta.url)), 3000);
+    try {
+      for (const rationale of ['expand 因"无扩张步骤" blocked；保留王城兵力。',
+        '路径 C:\\地图\\"入口"；换行\n制表\t表情🛡️', '集兵"继续"。'.repeat(5000)]) {
+        const payload = { goal: { kind: 'expand' }, rationale };
+        const result = await channel.request({ kind: 'step', payload });
+        expect(result.payload).toEqual(payload);
+        expect(result.encoding).toBe('utf-8');
+        expect(result.utf8Mode).toBe(1);
+      }
+    } finally { await channel.close(); }
+  });
   it('terminates an unresponsive subprocess on timeout', async () => {
     const channel = new PythonChannel(GENERALS_DEFAULTS.agent.pythonExecutable,
       fileURLToPath(new URL('../fixtures/python-channel.py', import.meta.url)), 150);

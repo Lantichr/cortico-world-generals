@@ -13,7 +13,7 @@ export class PythonChannel {
   private pending: { id: number; resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void; timer: NodeJS.Timeout } | null = null;
 
   constructor(executable: string, script: string, private readonly timeoutMs: number) {
-    this.child = spawn(executable, ['-I', '-u', '-B', script], { windowsHide: true, stdio: 'pipe' });
+    this.child = spawn(executable, ['-I', '-X', 'utf8', '-u', '-B', script], { windowsHide: true, stdio: 'pipe' });
     this.exited = new Promise((resolve) => this.child.once('close', () => resolve()));
     this.child.on('error', (error) => this.fail(error));
     this.child.on('close', (code, signal) => this.fail(new Error(`Python exited (${code ?? signal}): ${this.stderr}`)));
