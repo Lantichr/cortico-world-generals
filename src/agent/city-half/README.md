@@ -17,6 +17,14 @@ changes to track the task carrier; server processing remains a separate World ob
 When a visible defense demand exists, a departure from the general to an owned city sends half.
 This rule applies to that directed edge and is unrelated to the City-State game mode.
 
+The init request accepts `taskExecution.allowTaskReinforcement` and
+`taskExecution.persistTaskTransport`, both boolean and defaulting to true when omitted.
+The former gates extra donor transport in capture-city/general tasks; the latter prioritizes
+continuing that transport before attacking. With persistence disabled, pending steps are
+still confirmed before discarding transport commitment and re-evaluating attack/supply.
+Route pickups, explicit gather/defend, hard constraints and preemption remain unchanged.
+Capabilities and step diagnostics report both settings under `taskExecution`.
+
 The bridge carries Swamp positions into Harris `isSwamp`, passes Desert positions to pending
 land-growth accounting, and maps Lookout/Observatory raw terrain to impassable Harris mountains
 without changing the raw observation. Desert is passable, earns no 50-tick land growth, and

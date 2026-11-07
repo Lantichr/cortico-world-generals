@@ -57,6 +57,9 @@ describe('model timing calibration', () => {
     expect(config.limits).toEqual({ ...GENERALS_EVALUATION_DEFAULTS, requestTimeoutMs: 50, cycleTimeoutMs: 70 });
     expect(() => parseTimingConfig({ limits: false })).toThrow();
     expect(() => parseTimingConfig({ s1: { maxTurns: 2 } })).toThrow('Unknown S1 setting');
+    expect(parseTimingConfig({ s1: { allowTaskReinforcement: false, persistTaskTransport: true } }).s1)
+      .toMatchObject({ allowTaskReinforcement: false, persistTaskTransport: true });
+    expect(() => parseTimingConfig({ s1: { persistTaskTransport: 'false' } })).toThrow('Invalid suite config');
     expect(() => parseTimingConfig({ mode: 'llm', models: [{ id: 'fixture', model: 'fixture', protocol: 'chat_completions',
       baseUrl: 'https://endpoint.example/v1', maxOutputTokens: 100, apiKey: 'fixture-secret' }] })).toThrow();
   });

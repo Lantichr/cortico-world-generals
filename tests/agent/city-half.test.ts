@@ -39,6 +39,46 @@ const ruleStrategy = (gameId: string, kind: 'gather' | 'capture_city'): Strategy
   status: 'following', reason: null, lastRevision: 1, lastRejection: null,
 });
 
+describe('city-half task execution options through the real Python bridge', () => {
+  it.each([false, true].flatMap(allowTaskReinforcement => [false, true].map(persistTaskTransport =>
+    ({ allowTaskReinforcement, persistTaskTransport }))))('applies $allowTaskReinforcement/$persistTaskTransport to attack supply', async flags => {
+    const agent = new CityHalfAgent({ ...GENERALS_DEFAULTS.agent, ...flags });
+    const gameId = 'supply-bridge';
+    const view = (turn: number, transported = false): AgentObservation => {
+      const open = new Set([0, 40, 41, 42, 49, 80]);
+      const armies: Record<number, number> = { 0: 3, 40: transported ? 20 : 1, 41: 30,
+        42: transported ? 5 : 40, 49: transported ? 1 : 20, 80: 3 };
+      return { gameId, controlEpoch: 1, revision: turn, turn, width: 9, height: 9, playerIndex: 0,
+        tiles: Array.from({ length: 81 }, (_, index) => {
+          const owner = !open.has(index) ? null : index === 42 || index === 80 ? 1 : 0;
+          return { index, x: index % 9, y: Math.floor(index / 9), owner,
+            terrain: owner ?? -2, visible: true, armies: armies[index] ?? 0,
+            general: index === 0 || index === 80, city: index === 42, tunnelLimit: 0 };
+        }),
+        history: Array(81).fill(null), generals: [0, 80], cities: [42],
+        scores: [{ i: 0, total: 54, tiles: 4 }, { i: 1, total: transported ? 8 : 43, tiles: 2 }] };
+    };
+    const strategy: StrategyIntentState = { active: { gameId, controlEpoch: 1, revision: 1,
+      basedOnTurn: 201, expiresTurn: 999, goal: { kind: 'capture_city', target: { x: 6, y: 4 } }, constraints: {} },
+      status: 'following', reason: null, lastRevision: 1, lastRejection: null };
+    try {
+      await agent.decide(view(201), autonomous);
+      const first = await agent.decide(view(202), strategy);
+      if (!flags.allowTaskReinforcement) {
+        expect(first.decision.kind).toBe('wait');
+        expect(first.feedback?.status).toBe('blocked');
+      } else {
+        expect(first.decision).toMatchObject({ kind: 'move', move: { from: 49, to: 40, half: false },
+          execution: { mode: 'reinforcement_transport' } });
+        const next = await agent.decide(view(203, true), strategy);
+        expect(next.decision).toMatchObject({ kind: 'move', move: flags.persistTaskTransport
+          ? { from: 40, to: 41, half: false } : { from: 41, to: 42, half: false } });
+        expect(next.feedback?.status).toBe('following');
+      }
+    } finally { await agent.close(); }
+  });
+});
+
 describe('city-half Python bridge rule metadata', () => {
   it('serializes Desert through public CityHalfAgent observations and keeps main at a rejected source', async () => {
     const agent = new CityHalfAgent(GENERALS_DEFAULTS.agent);

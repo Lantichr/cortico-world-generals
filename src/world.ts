@@ -127,6 +127,9 @@ export class GeneralsWorld implements World {
     if (!['legacy', 'city-half-1'].includes(this.cfg.agent.backend)) throw new Error('Unsupported S1 backend');
     if (!this.cfg.agent.pythonExecutable.trim() || !Number.isSafeInteger(this.cfg.agent.pythonTimeoutMs)
       || this.cfg.agent.pythonTimeoutMs < 100 || this.cfg.agent.pythonTimeoutMs > 60_000) throw new Error('Invalid Python backend configuration');
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+      if (typeof this.cfg.agent[key] !== 'boolean') throw new Error(`Invalid agent configuration: ${key}`);
+    }
     this.cityHalf = this.cfg.agent.backend === 'city-half-1' ? new CityHalfAgent(this.cfg.agent) : null;
   }
 
@@ -758,6 +761,10 @@ export class GeneralsWorld implements World {
       operatorPaused: this.operatorPaused, operatorPauseLinked: this.operatorPauseLinked,
       phase: this.phase, observedTurn: this.state?.turn ?? null,
       backend: this.cfg.agent.backend, method: this.cityHalf ? 'harris_city_half' : 'bounded_rule_search',
+      ...(this.cityHalf ? { taskExecution: {
+        allowTaskReinforcement: this.cfg.agent.allowTaskReinforcement!,
+        persistTaskTransport: this.cfg.agent.persistTaskTransport!,
+      } } : {}),
       activeIntentRevision: this.intents.snapshot().active?.revision ?? null,
       intent: this.intents.snapshot(),
       supportedRules: this.supportedRuleLabel(), error: this.agentError,

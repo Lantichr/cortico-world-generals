@@ -84,6 +84,7 @@ export class EvaluationSession {
     return { gameId: this.gameId, controlEpoch: this.observation.controlEpoch, control: 'autonomous',
       operatorPaused: false, operatorPauseLinked: false, phase: this.closed ? 'ended' : 'playing',
       observedTurn: this.observation.turn, backend: this.backendName === 'city-half-1' ? 'city-half-1' : 'legacy',
+      ...(this.agent.taskExecution ? { taskExecution: { ...this.agent.taskExecution } } : {}),
       method: this.backendName === 'city-half-1' ? 'harris_city_half' : 'bounded_rule_search', activeIntentRevision: intent.active?.revision ?? null,
       intent, supportedRules: 'standard_or_city_state_ffa', error: null, lastDecision: this.decision,
       pendingAction: null, lastFeedback: null };

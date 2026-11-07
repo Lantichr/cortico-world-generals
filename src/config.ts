@@ -14,6 +14,8 @@ export interface GeneralsConfigSection {
     pythonTimeoutMs: number;
     decisionBudgetMs: number;
     maxSearchNodes: number;
+    allowTaskReinforcement?: boolean;
+    persistTaskTransport?: boolean;
     reportIntervalMs: number;
     minReportIntervalMs?: number;
   };
@@ -28,7 +30,8 @@ export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   viewer: { enabled: true, port: 0 },
   evaluation: { ...GENERALS_EVALUATION_DEFAULTS },
   agent: { backend: 'city-half-1', pythonExecutable: 'python', pythonTimeoutMs: 5000,
-    decisionBudgetMs: 50, maxSearchNodes: 4000, reportIntervalMs: 10_000, minReportIntervalMs: 0 },
+    decisionBudgetMs: 50, maxSearchNodes: 4000, allowTaskReinforcement: true, persistTaskTransport: true,
+    reportIntervalMs: 10_000, minReportIntervalMs: 0 },
 };
 
 export const GENERALS_CONFIG_GROUP: ConfigGroup = {
@@ -74,6 +77,14 @@ export const GENERALS_CONFIG_GROUP: ConfigGroup = {
       'worlds.generals.agent.pythonTimeoutMs': {
         type: 'integer', minimum: 100, maximum: 60_000, title: 'Python 请求超时（毫秒）', 'x-hot': false,
         description: '包括初始化；超时会停止 S1 并报告错误，不会切换后端。过期帧的结果不会发送。',
+      },
+      'worlds.generals.agent.allowTaskReinforcement': {
+        type: 'boolean', title: '允许任务内补兵', 'x-hot': false,
+        description: '仅 city-half-1；攻城、攻将受阻时可从其他格向主力运兵。关闭后保留沿路合兵、明确集结/防守任务和紧急抢占。重启 World 生效。',
+      },
+      'worlds.generals.agent.persistTaskTransport': {
+        type: 'boolean', title: '保持补兵运输至送达', 'x-hot': false,
+        description: '仅 city-half-1；优先续行已开始的任务内补兵路线，仍可被紧急抢占或事实变化中断。关闭后每帧重新判断进攻或补兵；不控制明确集结/防守任务。重启 World 生效。',
       },
       'worlds.generals.agent.reportIntervalMs': {
         type: 'integer', title: 'S2 战略报告间隔（毫秒）', minimum: 1000, maximum: 300_000, 'x-hot': false,

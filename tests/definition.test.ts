@@ -8,7 +8,8 @@ import { EXTENSION_API_VERSIONS, parseExtensionManifest } from 'cortico/extensio
 import { checkDescribe } from 'cortico/extensions/describe-export.ts';
 import definition from '../src/index.ts';
 import { GENERALS } from '../src/definition.ts';
-import { GENERALS_DEFAULTS } from '../src/config.ts';
+import { GENERALS_CONFIG_GROUP, GENERALS_DEFAULTS } from '../src/config.ts';
+import { GeneralsWorld } from '../src/world.ts';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -18,6 +19,23 @@ beforeEach(() => { scratchDir = mkdtempSync(join(tmpdir(), 'generals-definition-
 afterEach(() => { rmSync(scratchDir, { recursive: true, force: true }); });
 
 describe('Generals extension contract', () => {
+  it('declares independent task execution switches in the World configuration', () => {
+    const cfg = definition.defaults();
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+      expect(cfg.agent[key]).toBe(GENERALS_DEFAULTS.agent[key]);
+      expect(GENERALS_CONFIG_GROUP.schema.properties![`worlds.generals.agent.${key}`])
+        .toMatchObject({ type: 'boolean', 'x-hot': false });
+    }
+  });
+
+  it('rejects coerced task execution switches at the World configuration boundary', () => {
+    const cfg = definition.defaults();
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+      expect(() => new GeneralsWorld({ ...cfg, agent: { ...cfg.agent, [key]: 'false' } }, '', 'UTC'))
+        .toThrow(`Invalid agent configuration: ${key}`);
+    }
+  });
+
   it('publishes an ESM World entry accepted by the installed SDK manifest parser', () => {
     expect(definition).toBe(GENERALS);
     expect(parseExtensionManifest(packageJson)).toMatchObject({

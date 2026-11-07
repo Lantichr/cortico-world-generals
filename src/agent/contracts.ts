@@ -144,6 +144,7 @@ export interface AgentReport {
   phase: string;
   observedTurn: number | null;
   backend?: 'legacy' | 'city-half-1';
+  taskExecution?: { allowTaskReinforcement: boolean; persistTaskTransport: boolean };
   method: 'bounded_rule_search' | 'harris_city_half';
   activeIntentRevision: number | null;
   intent: StrategyIntentState;

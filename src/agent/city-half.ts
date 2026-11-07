@@ -40,6 +40,10 @@ export class CityHalfAgent {
       const ready = await this.channel.request({ kind: 'init', gameId: observation.gameId,
         controlEpoch: observation.controlEpoch, width: observation.width, height: observation.height,
         playerIndex: observation.playerIndex, playerCount, seed: 0,
+        taskExecution: {
+          allowTaskReinforcement: this.options.allowTaskReinforcement ?? true,
+          persistTaskTransport: this.options.persistTaskTransport ?? true,
+        },
         swamps: observation.swamps ?? [], deserts: observation.deserts ?? [],
         modifiers: observation.modifiers ?? [] });
       if (ready.ready !== true || ready.implementation !== CITY_HALF_IMPLEMENTATION) throw new Error('Unexpected city-half-1 implementation');

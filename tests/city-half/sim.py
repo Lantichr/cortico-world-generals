@@ -168,7 +168,8 @@ class Sim:
 class Harness:
     """Adapter + Sim; observations are generated from the true board each turn."""
 
-    def __init__(self, sim, player=0, game_id="t", seed=None, mode="standard", control_epoch=1):
+    def __init__(self, sim, player=0, game_id="t", seed=None, mode="standard", control_epoch=1,
+                 task_execution=None):
         self.sim = sim
         self.player = player
         self.game_id = game_id
@@ -178,6 +179,7 @@ class Harness:
             "gameId": game_id, "playerIndex": player, "playerCount": sim.players,
             "width": sim.w, "height": sim.h, "mode": mode,
             "seed": sim.seed if seed is None else seed, "controlEpoch": control_epoch,
+            "taskExecution": {} if task_execution is None else task_execution,
         })
 
     def observe(self):

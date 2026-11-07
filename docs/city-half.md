@@ -41,6 +41,18 @@ Visible emergency general defense and one-step general capture may preempt an un
 Task routing, gathering, transport and reinforcement remain available. `reserves` and
 `avoidTiles` remain hard constraints, including during emergency defense. Preferences are
 heuristics. Completed intents retain their constraints until replacement, clearing or expiry.
+
+`agent.allowTaskReinforcement` and `agent.persistTaskTransport` are independent booleans,
+both defaulting to `true`; restart the World after changing them. The first permits extra
+donor transport to the main force during capture-city or attack-general tasks. Disabling it
+retains route pickups and explicit gather/defend tasks. The second gives an existing supply
+transport priority until delivery; disabling it re-evaluates attack and supply on every new
+observation after confirming the preceding step. It can choose the same supply again.
+Persistence still yields to emergency preemption, hard constraints and invalidated routes.
+When reinforcement is disabled, persistence has no effect. Neither option changes the
+Harris vendor policy, search limits or legacy backend. `agent_status` and `strategy_brief`
+report both values in `taskExecution`, including before the first decision.
+
 Arbitrary exact transfers, parallel force commands
 and prescribed routes are outside this interface. The fixed backend search limits are
 documented in its [source contract](../src/agent/city-half/README.md);
@@ -96,6 +108,13 @@ S2 使用六种具体目标，拒绝 auto；无任务、完成、清除或到期
 紧急防守可抢占任务，但不能静默违反留守和禁行约束。进程出错或超时会停止 S1 并报告错误。
 搜索预算配置只影响 legacy；`pythonTimeoutMs` 是请求超时，不是搜索强度。停止、换局、断线和
 宿主提供的暂停通知都会结束当前 Python 实例。未接入暂停联动时，全局暂停仍不会停止 S1。
+
+配置页的“允许任务内补兵”（`agent.allowTaskReinforcement`）和“保持补兵运输至送达”
+（`agent.persistTaskTransport`）默认均开启，重启 World 生效。前者关闭时，攻城、攻将受阻
+不额外向主力运兵；沿路合兵、明确集结/防守任务保留。后者关闭时，每个新观测先确认上一步，
+再重新判断进攻或补兵，仍可能选择同一运输路线。开启时也可因紧急抢占、硬约束或路线失效
+中断运输。补兵关闭时，持续运输开关无作用。两项不改变 legacy 或搜索预算，S2 可从摘要的
+`taskExecution` 核对实际值。
 
 本次 city-half-1 支持常规及 City-State 的 1v1/FFA、基础地形、Lookout/Observatory 作为不可通行
 障碍、Swamp 扣兵、Desert 不获土地增兵，以及单独选择的 Leapfrog 或 Defection。Lookout/Observatory、Swamp 与 Desert 仅在没有 modifier 时

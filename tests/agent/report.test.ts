@@ -27,6 +27,18 @@ function status(): AgentReport {
 }
 
 describe('Generals strategy brief', () => {
+  it('exposes task execution options before the first decision and carries configuration changes', () => {
+    const report = status();
+    report.backend = 'city-half-1';
+    report.lastDecision = null;
+    report.taskExecution = { allowTaskReinforcement: false, persistTaskTransport: true };
+    const first = createStrategyBrief(observation(), report);
+    expect(first.taskExecution).toEqual(report.taskExecution);
+    report.taskExecution.persistTaskTransport = false;
+    const next = createStrategyBrief(observation(), report, first);
+    expect(first.taskExecution?.persistTaskTransport).toBe(true);
+    expect(createStrategyUpdate(first, next)?.fields.taskExecution).toEqual(report.taskExecution);
+  });
   it('retains explicitly requested target facts after the active intent is cleared', () => {
     const view = observation(), report = status();
     report.lastDecision = null;

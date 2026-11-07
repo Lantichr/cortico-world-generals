@@ -1,5 +1,5 @@
 import { parseEvaluationConfig, type GeneralsEvaluationConfig } from '../../src/evaluation-config.ts';
-import { parseConfig, type SuiteConfig, type SuiteModelConfig } from './config.ts';
+import { parseConfig, SUITE_DEFAULTS, type SuiteConfig, type SuiteModelConfig } from './config.ts';
 import { TIMING_SITUATIONS } from './timing-scenarios.ts';
 
 export interface TimingConfig {
@@ -16,7 +16,8 @@ export interface TimingConfig {
   tickMs: number;
   injectedDelaysMs: number[];
   limits: GeneralsEvaluationConfig;
-  s1: Pick<SuiteConfig, 'decisionBudgetMs' | 'maxSearchNodes' | 'pythonExecutable' | 'pythonTimeoutMs'>;
+  s1: Pick<SuiteConfig, 'decisionBudgetMs' | 'maxSearchNodes' | 'pythonExecutable' | 'pythonTimeoutMs'
+    | 'allowTaskReinforcement' | 'persistTaskTransport'>;
 }
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -27,7 +28,8 @@ export function parseTimingConfig(input: unknown, world?: unknown): TimingConfig
   for (const key of Object.keys(input)) if (!allowed.includes(key)) throw new Error(`Unknown timing configuration: ${key}`);
   for (const key of ['limits', 's1']) if (input[key] !== undefined && !record(input[key])) throw new Error(`Invalid timing setting: ${key}`);
   if (record(input.s1)) for (const key of Object.keys(input.s1))
-    if (!['decisionBudgetMs', 'maxSearchNodes', 'pythonExecutable', 'pythonTimeoutMs'].includes(key)) throw new Error(`Unknown S1 setting: ${key}`);
+    if (!['decisionBudgetMs', 'maxSearchNodes', 'pythonExecutable', 'pythonTimeoutMs',
+      'allowTaskReinforcement', 'persistTaskTransport'].includes(key)) throw new Error(`Unknown S1 setting: ${key}`);
   let worldLimits: unknown = {};
   if (world !== undefined) {
     if (!record(world) || !record(world.worlds) || !record(world.worlds.generals)) throw new Error('World config must contain worlds.generals');
@@ -38,7 +40,9 @@ export function parseTimingConfig(input: unknown, world?: unknown): TimingConfig
     calibrationRepetitions: 3, validationRepetitions: 1, minimumCalibrationCycles: 32,
     requestBudget: 2000, validationTurns: 240, tickMs: 500, injectedDelaysMs: [],
     ...input, limits: parseEvaluationConfig({ ...parseEvaluationConfig(worldLimits), ...(record(input.limits) ? input.limits : {}) }),
-    s1: { decisionBudgetMs: 50, maxSearchNodes: 4000, pythonExecutable: 'python', pythonTimeoutMs: 5000, ...(record(input.s1) ? input.s1 : {}) },
+    s1: { decisionBudgetMs: 50, maxSearchNodes: 4000, pythonExecutable: 'python', pythonTimeoutMs: 5000,
+      allowTaskReinforcement: SUITE_DEFAULTS.allowTaskReinforcement,
+      persistTaskTransport: SUITE_DEFAULTS.persistTaskTransport, ...(record(input.s1) ? input.s1 : {}) },
   } as TimingConfig;
   if (!['scripted', 'llm'].includes(config.mode)) throw new Error('Invalid timing mode');
   for (const [key, max] of Object.entries({ calibrationRepetitions: 100, validationRepetitions: 100, minimumCalibrationCycles: 10_000,

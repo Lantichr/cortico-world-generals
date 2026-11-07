@@ -88,9 +88,12 @@ describe('default city-half-1 World control with a real Python process', () => {
     expect(attacks()[0]).toEqual(['attack', 0, 1, true, 1]);
     const report = await status();
     expect(report).toMatchObject({ backend: 'city-half-1', method: 'harris_city_half', intent: { status: 'following' },
+      taskExecution: { allowTaskReinforcement: GENERALS_DEFAULTS.agent.allowTaskReinforcement,
+        persistTaskTransport: GENERALS_DEFAULTS.agent.persistTaskTransport },
       pendingAction: { from: 0, to: 1, half: true }, lastDecision: { execution: { mode: 'constraint_fallback' } } });
     const brief = JSON.parse(await call('strategy_brief') as string);
     expect(brief.execution).toMatchObject({ mode: 'constraint_fallback', basedOnTurn: 2 });
+    expect(brief.taskExecution).toEqual(report.taskExecution);
     const viewer = await (await fetch(new URL('/api/state', world.webUi().links![0].href))).json() as Record<string, any>;
     expect(viewer.selected.index).toBe(1);
     expect(viewer.queuedMoves).toHaveLength(1);

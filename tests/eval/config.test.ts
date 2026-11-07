@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { GENERALS_DEFAULTS } from '../../src/config.ts';
 import { parseConfig, SUITE_DEFAULTS } from '../../scripts/llm-suite/config.ts';
 
 const model = { baseUrl: 'https://model.example.invalid/v1', model: 'fixture-strategist', protocol: 'responses',
   apiKeyEnv: 'CORTICO_SUITE_API_KEY', maxOutputTokens: 400 };
 
 describe('standalone suite configuration', () => {
+  it('defaults to World task execution settings and validates both independent overrides', () => {
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+      expect(parseConfig({})[key]).toBe(GENERALS_DEFAULTS.agent[key]);
+      expect(parseConfig({ [key]: false })[key]).toBe(false);
+      for (const value of [null, 0, 'false', []]) {
+        expect(() => parseConfig({ [key]: value })).toThrow(`Invalid suite config: ${key}`);
+      }
+    }
+    expect(parseConfig({ allowTaskReinforcement: false, persistTaskTransport: true }))
+      .toMatchObject({ allowTaskReinforcement: false, persistTaskTransport: true });
+  });
   it('uses exported defaults and preserves independent overrides', () => {
     expect(parseConfig({})).toEqual(SUITE_DEFAULTS);
     expect(parseConfig({ suite: 'snapshots', timing: 'paused', repetitions: 2 })).toEqual({

@@ -4,6 +4,9 @@ Owner: `scripts/eval-timing.ts`, `scripts/llm-suite/timing-*.ts`, `scripts/llm-s
 
 `pnpm eval:timing` 校准完整响应、首次接受变更和整轮工具交互的耗时，再比较实时对局的截止与报告频率。命令从源码仓运行，不包含在npm包内；不启动Cortico bot、连接账号或改写部署。
 
+`s1.allowTaskReinforcement` 和 `s1.persistTaskTransport` 分别控制 city-half-1
+攻城、攻将任务内的额外补兵与运输续行，默认均开启；其他后端忽略。
+
 ## 运行
 
 [`examples/timing-models.json`](../examples/timing-models.json) 提供现有官方接口配置。复制条目并修改 `id`、`model` 可测试其他模型；不同推理配置使用独立id。模型名原样发送，接口、思考与token参数沿用[独立评测](llm-evaluation.md)的三种协议。账号权限和参数支持由服务校验。

@@ -27,6 +27,12 @@ class Adapter:
         self.height = 0
 
     def init(self, request):
+        task_execution = request.get("taskExecution", {})
+        if not isinstance(task_execution, dict):
+            raise ValueError("taskExecution must be an object")
+        for key, value in task_execution.items():
+            if key not in ("allowTaskReinforcement", "persistTaskTransport") or type(value) is not bool:
+                raise ValueError("invalid taskExecution option: %s" % key)
         self.width = int(request["width"])
         self.height = int(request["height"])
         self.start = start_data(request["playerIndex"], int(request["playerCount"]),
@@ -45,6 +51,8 @@ class Adapter:
             modifiers=request.get("modifiers", []),
             swamps=request.get("swamps", []),
             deserts=request.get("deserts", []),
+            allow_task_reinforcement=task_execution.get("allowTaskReinforcement", True),
+            persist_task_transport=task_execution.get("persistTaskTransport", True),
         )
         return {
             "implementation": IMPLEMENTATION,

@@ -4,6 +4,11 @@ Owner: `scripts/eval-llm.ts`, `scripts/llm-suite/runner.ts`, `scripts/llm-suite/
 
 套件用本地裁判、现有 S1 和直接连接模型端点的 S2 运行固定局面及完整对局，无需 Cortico 部署、游戏账号或真人。它从源码仓运行；npm 包不包含 `scripts/`、`tests/` 和评测命令所需的裁判。
 
+`s1Backend=city-half-1` 时，顶层 `allowTaskReinforcement` 与 `persistTaskTransport`
+对应 World 的同名 `agent` 配置，默认均开启。前者控制攻城、攻将的额外补兵，后者控制
+优先续行已开始的补兵运输；明确集结/防守和沿路合兵保留。S2 摘要以 `taskExecution`
+报告实际值。计时评测将这两项放在 `s1` 对象内。完整边界见 [city-half](city-half.md)。
+
 在仓库根目录安装开发依赖后执行 `pnpm eval:llm`。每次使用一个新的输出目录，结果放在 `scratch/` 下；已有 `events.jsonl` 的目录会被拒绝，防止混入另一轮结果。
 
 ## 先运行脚本模型

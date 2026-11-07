@@ -160,7 +160,8 @@ def _parse_preferences(active):
 
 class Backend:
     def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
-                 modifiers=None, swamps=None, deserts=None):
+                 modifiers=None, swamps=None, deserts=None,
+                 allow_task_reinforcement=True, persist_task_transport=True):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -169,6 +170,8 @@ class Backend:
         self.mode = str(mode)
         self.seed = int(seed)
         self.epoch = int(control_epoch)
+        self.allow_task_reinforcement = allow_task_reinforcement
+        self.persist_task_transport = persist_task_transport
         self.modifiers = {int(value) for value in (modifiers or [])}
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
@@ -224,6 +227,7 @@ class Backend:
             "current_facts": "raw_observation",
             "preemption": ["emergency_general_defense", "one_step_general_capture"],
             "task_persistence": True,
+            "taskExecution": self._task_execution_options(),
             "main_force_confirmation": "raw_observation_army_delta",
             "path_planning": {"version": "v2-force", "model": "bounded_simple_path_step_split",
                               "maxDepth": MAX_PLAN_DEPTH, "maxStates": MAX_PLAN_STATES,
@@ -243,6 +247,10 @@ class Backend:
         }
 
     # ---------------------------------------------------------------- helpers
+    def _task_execution_options(self):
+        return {"allowTaskReinforcement": self.allow_task_reinforcement,
+                "persistTaskTransport": self.persist_task_transport}
+
     def _tile(self, gamemap, index):
         return gamemap.grid[index // self.width][index % self.width]
 
@@ -1208,9 +1216,13 @@ class Backend:
         if task.get("pending"):
             return {"blocked": "awaiting_step_confirmation", "mode": "wait",
                     "evidence": {"main": task.get("main")}}
-        continued = self._continue_transport(gamemap, target, constraints, held, risk)
-        if continued:
-            return continued
+        if self.allow_task_reinforcement and self.persist_task_transport:
+            continued = self._continue_transport(gamemap, target, constraints, held, risk)
+            if continued:
+                return continued
+        else:
+            # Pending confirmation runs before this point; only route commitment is discarded.
+            task["transport"] = None
         main = self._ensure_main(gamemap, {"constraints": constraints, "preferences": preferences,
                                            "revision": task["revision"]})
         if main is None:
@@ -1247,10 +1259,11 @@ class Backend:
                         "route": self._route_summary(),
                         "prefixFeasible": bool(native.get("prefix") and len(native["prefix"]) > 1),
                         "fullFeasible": bool(native.get("full_feasible"))}
-        transported = self._start_transport(gamemap, target, main, constraints, held, risk)
-        if transported:
-            transported["native"] = native_summary
-            return transported
+        if self.allow_task_reinforcement:
+            transported = self._start_transport(gamemap, target, main, constraints, held, risk)
+            if transported:
+                transported["native"] = native_summary
+                return transported
         plan = self._plan_path(gamemap, main, target, constraints, risk, held,
                                allow_fog_target=allow_fog)
         summary = self._plan_summary(plan)
@@ -1689,6 +1702,7 @@ class Backend:
 
     def _response(self, started, move, feedback, task, diagnostics):
         self._record_city_half(move, diagnostics)
+        diagnostics["taskExecution"] = self._task_execution_options()
         diagnostics["planning"] = {
             "nodesSpent": self._plan_nodes_spent,
             "calls": self._plan_calls,

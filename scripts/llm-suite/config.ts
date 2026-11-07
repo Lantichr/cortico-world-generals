@@ -1,4 +1,5 @@
 import { createHttpModel, type HttpModelOptions, type ModelProtocol } from './provider.ts';
+import { GENERALS_DEFAULTS } from '../../src/config.ts';
 
 export interface SuiteModelConfig extends Omit<HttpModelOptions, 'apiKey' | 'protocol'> {
   protocol: ModelProtocol;
@@ -26,6 +27,8 @@ export interface SuiteConfig {
   repetitions: number;
   decisionBudgetMs: number;
   maxSearchNodes: number;
+  allowTaskReinforcement: boolean;
+  persistTaskTransport: boolean;
   model?: SuiteModelConfig;
 }
 
@@ -35,6 +38,8 @@ export const SUITE_DEFAULTS: SuiteConfig = {
   requestTimeoutMs: 20_000, maxModelCalls: 16, maxToolRounds: 6, maxToolCalls: 24,
   cycleTimeoutMs: 180_000, s1Backend: 'legacy', pythonExecutable: 'python', pythonTimeoutMs: 5000,
   maxContextChars: 120_000, repetitions: 1, decisionBudgetMs: 20, maxSearchNodes: 2400,
+  allowTaskReinforcement: GENERALS_DEFAULTS.agent.allowTaskReinforcement!,
+  persistTaskTransport: GENERALS_DEFAULTS.agent.persistTaskTransport!,
 };
 
 /** Configuration is independent of Cortico deployments and contains no literal API key. */
@@ -58,6 +63,9 @@ export function parseConfig(input: unknown): SuiteConfig {
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < min || number > max) throw new Error(`Invalid suite config: ${key}`);
   }
   if (typeof config.pythonExecutable !== 'string' || !config.pythonExecutable.trim()) throw new Error('Invalid suite config: pythonExecutable');
+  for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+    if (typeof config[key] !== 'boolean') throw new Error(`Invalid suite config: ${key}`);
+  }
   if (config.mode === 'llm' && !config.model) throw new Error('LLM mode requires model config.');
   if (config.model !== undefined) {
     const model = config.model;

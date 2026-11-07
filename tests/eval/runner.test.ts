@@ -22,6 +22,21 @@ const intentReply = (messages: Message[], extra: Record<string, unknown> = {}): 
 };
 
 describe('standalone S1/S2 runner', () => {
+  it('delivers configured task execution limits to S2 before any city-half decision', async () => {
+    const taskExecution = { allowTaskReinforcement: false, persistTaskTransport: true };
+    let received = false;
+    const result = await runCase({ scenario: snapshotScenarios()[0], kind: 'snapshot', variant: 'llm', repetition: 1,
+      gameId: 'execution-options', config: parseConfig({ ...taskExecution, s1Backend: 'city-half-1',
+        timing: 'paused', tickMs: 0, snapshotTurns: 1, maxModelCalls: 1 }), prompt: suitePrompt(),
+      model: { async complete(messages) {
+        expect(brief(messages).taskExecution).toEqual(taskExecution);
+        expect(brief(messages).currentTask).toBeNull();
+        received = true;
+        return text;
+      } } });
+    expect(received).toBe(true);
+    expect(result.modelErrors).toBe(0);
+  });
   it('carries operator requirements across expiry, clear and replacement without leaking into a new case', async () => {
     const instruction = '王城持续留3兵至turn100；紧急任务结束后恢复集兵。';
     const scenario = { ...gameScenarios()[0], operatorTask: { instruction, targets: [{ x: 0, y: 0 }] } };

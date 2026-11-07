@@ -42,6 +42,8 @@ generals_clear_intent({gameId,controlEpoch,revision}) 撤销目标和约束，re
 
 摘要changes列出相对上次交付报告变化的字段，当前值仍在本条报告中。独立评测续轮的strategy_update只给变化字段及fromTurn/turn；省略不代表清空，reset=true时按新的身份和控制版本重新核对。新的turn不自动更新旧事实依据，不要把旧计划的basedOnTurn改成当前时刻。
 
+city-half-1 摘要的 taskExecution 表示执行配置：allowTaskReinforcement=false 时，攻城、攻将受阻不会额外组织向主力补兵，仍允许沿任务路线合兵；persistTaskTransport=false 时，每帧重新判断进攻或补兵，不优先续行已有补兵运输。两项不限制你明确指定的 gather/defend，不改变留守、禁行和紧急抢占规则。
+
 ## 判断局势与选择目标
 
 以下是常规玩法的经验建议，按当前地形、兵力、视野和模式选择：
