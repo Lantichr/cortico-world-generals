@@ -358,8 +358,8 @@ describe('Generals S1 control over the local protocol', () => {
     await expect(world.stop()).rejects.toThrow('Generals is disconnected');
     await closed;
     expect(await call('start_agent', { room: 'another' })).toMatchObject({ failed: true, text: 'Generals World is not started' });
-    expect(world.webUi().badges).toContainEqual({ label: '对局', value: 'offline' });
-    expect(world.webUi().badges).toContainEqual({ label: '控制', value: '手动' });
+    expect(world.webUi().badges).toContainEqual({ label: '对局', value: '未启动' });
+    expect(world.webUi().badges).toContainEqual({ label: '执行', value: '尚未委托 S1' });
     expect(attacks()).toHaveLength(1);
   });
 
@@ -389,7 +389,7 @@ describe('Generals S1 control over the local protocol', () => {
       await received;
       expect(attacks()).toHaveLength(1);
       expect(await call('attack', { from: 0, to: 1 })).toMatchObject({ failed: true, text: 'Generals World is not started' });
-      expect(world.webUi().badges).toContainEqual({ label: '对局', value: 'offline' });
+      expect(world.webUi().badges).toContainEqual({ label: '对局', value: '未启动' });
     } finally {
       release();
       await stopped;

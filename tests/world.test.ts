@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -15,6 +15,10 @@ import { GENERALS_ANALYSIS_LIMITS } from '../src/planning.ts';
 import type { GeneralsViewerSnapshot } from '../src/viewer/contracts.ts';
 
 const ctx: ToolCallContext = { role: 'main', log: nullLogger() };
+const jsdomModule = 'jsdom';
+const { JSDOM } = await import(jsdomModule);
+const roomClient = readFileSync(new URL('../src/webui/client.js', import.meta.url), 'utf8');
+
 
 describe('GeneralsWorld with a local protocol server', () => {
   let server: WebSocketServer;
@@ -120,6 +124,145 @@ describe('GeneralsWorld with a local protocol server', () => {
     expect((await display()).board!.tiles).toHaveLength(6);
     await call('leave');
     expect(await display()).toMatchObject({ board: null, players: [], selected: null, queuedMoves: [] });
+  });
+
+  async function mountRoomPanel(target = world) {
+    const dom = new JSDOM('<main></main>', { url: 'http://localhost/', runScripts: 'outside-only' });
+    const { window } = dom;
+    const controller = new window.AbortController();
+    const polls: Array<() => void> = [];
+    window.eval(roomClient.replace('export default ', 'window.GeneralsRoom = '));
+    await window.GeneralsRoom.panels.room.mount({
+      root: window.document.querySelector('main'), signal: controller.signal,
+      invoke: (method: string, args: unknown[] = []) => target.webUi().invoke!('room', method, args),
+      interval: (poll: () => void) => { polls.push(poll); },
+      timeout: (callback: () => void, ms: number) => window.setTimeout(callback, ms),
+    });
+    return { window, doc: window.document, poll: () => polls.forEach(poll => poll()),
+      close: () => { controller.abort(); window.close(); } };
+  }
+
+  it('submits a pasted room link from the browser panel and waits for confirmed admission before voting', async () => {
+    const panel = await mountRoomPanel();
+    try {
+      const { doc, window } = panel;
+      const input = doc.querySelector('input');
+      const form = doc.querySelector('form');
+      const join = doc.querySelector('button[type="submit"]');
+      const vote = [...doc.querySelectorAll('button')].find((button: any) => button.textContent === '投开始票');
+      expect(doc.body.textContent).toContain('已连接，未入房');
+      expect(vote.disabled).toBe(true);
+      input.value = `http://127.0.0.1:${(server.address() as AddressInfo).port}/games/browser-room`;
+      form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+      form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await waitFor(() => doc.body.textContent.includes('等待大厅确认'));
+      expect(join.disabled).toBe(true);
+      expect(doc.querySelector('a').href).toBe(input.value);
+      expect(packets.filter(p => p.includes('join_private'))).toHaveLength(1);
+      send('queue_update', { isForcing: false });
+      await waitFor(async () => (await world.webUi().invoke!('room', 'status', []) as any).canVote);
+      panel.poll();
+      await waitFor(() => !vote.disabled);
+      vote.click();
+      await waitFor(() => doc.body.textContent.includes('开始票已发送'));
+      expect(vote.disabled).toBe(true);
+      expect(packets.filter(p => p.includes('set_force_start'))).toHaveLength(1);
+      send('queue_update', { isForcing: true });
+      await waitFor(async () => (await world.webUi().invoke!('room', 'status', []) as any).nextStep.includes('已由大厅确认'));
+      panel.poll();
+      await waitFor(() => doc.body.textContent.includes('已由大厅确认'));
+      await call('leave');
+      panel.poll();
+      await waitFor(() => !join.disabled);
+      expect(doc.querySelector('a').hidden).toBe(true);
+    } finally { panel.close(); }
+  });
+
+  it('shows link errors as text and recovers after a corrected browser submission', async () => {
+    const panel = await mountRoomPanel();
+    try {
+      const { doc, window } = panel;
+      const input = doc.querySelector('input'), form = doc.querySelector('form');
+      input.value = 'https://generals.io/games/wrong-server';
+      form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await waitFor(() => doc.querySelector('[role="alert"]').textContent.includes('Room link must use'));
+      expect(doc.querySelector('button[type="submit"]').disabled).toBe(false);
+      expect(packets.some(p => p.includes('join_private'))).toBe(false);
+      input.value = 'correct-room';
+      form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await waitFor(() => doc.body.textContent.includes('等待大厅确认'));
+      expect(doc.querySelector('[role="alert"]').hidden).toBe(true);
+      send('gio_error', '<img src=x onerror=alert(1)>');
+      await waitFor(async () => (await world.webUi().invoke!('room', 'status', []) as any).room === null);
+      panel.poll();
+      await waitFor(() => doc.querySelector('[role="alert"]').textContent.includes('<img'));
+      expect(doc.querySelector('img')).toBeNull();
+    } finally { panel.close(); }
+  });
+
+  it('keeps the room panel available without credentials and disables actions', async () => {
+    const target = new GeneralsWorld(GENERALS_DEFAULTS, '', 'UTC');
+    const panel = await mountRoomPanel(target);
+    try {
+      expect(panel.doc.body.textContent).toContain('未配置 Bot ID');
+      expect(panel.doc.body.textContent).toContain(GENERALS_SECRET);
+      expect([...panel.doc.querySelectorAll('button')].every((button: any) => button.disabled)).toBe(true);
+    } finally { panel.close(); }
+  });
+
+  it('joins through the room panel without voting and waits for the lobby vote receipt', async () => {
+    const panel = (method: string, args: unknown[] = []) => world.webUi().invoke!('room', method, args) as Promise<any>;
+    expect(await panel('status')).toMatchObject({ phase: 'connected', canJoin: true, canVote: false,
+      account: 'Bot ID 已配置，用户名待确认' });
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/games/panel%20room`;
+    const joined = await panel('join', [url]);
+    expect(joined).toMatchObject({ phase: 'join-requested', phaseLabel: '等待大厅确认', room: 'panel room',
+      roomUrl: url, canJoin: false, canVote: false });
+    expect(world.webUi().links).toContainEqual({ label: '真人加入房间', href: url });
+    await expect(panel('vote')).rejects.toThrow('大厅确认');
+    send('queue_update', { lobbyIndex: 0, isForcing: false });
+    await waitFor(async () => (await panel('status')).canVote);
+    expect(packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2))))
+      .toEqual([['join_private', 'panel room', 'private-fixture-id']]);
+    expect(await panel('vote')).toMatchObject({ canVote: false, nextStep: '开始票已发送，等待大厅确认。' });
+    await expect(panel('vote')).rejects.toThrow('大厅确认');
+    send('queue_update', { lobbyIndex: 0, isForcing: true });
+    await waitFor(async () => (await panel('status')).nextStep.includes('已由大厅确认'));
+    expect(JSON.parse(await call('agent_status') as string).control).toBe('autonomous');
+    await call('leave');
+    expect(await panel('status')).toMatchObject({ roomUrl: null, canJoin: true, canVote: false });
+    expect(world.webUi().links?.some(link => link.label === '真人加入房间')).toBe(false);
+  });
+
+  it('uses the same normalized room for both join tools and rejects another server before sending', async () => {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/games/fixture%20room`;
+    await call('join_private', { room: url });
+    expect(JSON.parse(await call('start_agent', { room: url }) as string).control).toBe('autonomous');
+    await call('leave');
+    const before = packets.filter(p => p.startsWith('42')).length;
+    expect(await call('start_agent', { room: 'https://generals.io/games/fixture' }))
+      .toMatchObject({ failed: true, text: expect.stringContaining('Room link must use') });
+    expect(packets.filter(p => p.startsWith('42'))).toHaveLength(before);
+    expect(JSON.parse(await call('observe') as string)).toMatchObject({ room: null, agent: { control: 'manual' } });
+  });
+
+  it('shows username registration only after acknowledgement and retains rejection detail', async () => {
+    const panel = () => world.webUi().invoke!('room', 'status', []) as Promise<any>;
+    await call('set_username', { username: '[Bot] Fixture' });
+    expect((await panel()).account).toBe('等待用户名注册确认');
+    send('error_set_username', 'That username is taken');
+    await waitFor(async () => (await panel()).account === '用户名注册被拒绝');
+    expect((await panel()).error).toContain('That username is taken');
+    await call('set_username', { username: '[Bot] Available' });
+    send('error_set_username', '');
+    await waitFor(async () => (await panel()).account === '用户名注册已确认');
+    expect((await panel()).error).toBeNull();
+    await call('join_private', { room: 'fixture' });
+    send('gio_error', 'Admission refused for private-fixture-id');
+    await waitFor(async () => (await panel()).room === null);
+    const rejected = await panel();
+    expect(rejected.error).toContain('Admission refused');
+    expect(JSON.stringify(rejected)).not.toContain('private-fixture-id');
   });
 
   it('joins a custom room, votes and registers a username through real socket packets', async () => {

@@ -1,4 +1,4 @@
-Owner: [`src/config.ts`](../src/config.ts), [`src/proxy.ts`](../src/proxy.ts), [`src/world.ts`](../src/world.ts) and [`src/viewer/server.ts`](../src/viewer/server.ts).
+Owner: [`src/config.ts`](../src/config.ts), [`src/proxy.ts`](../src/proxy.ts), [`src/world.ts`](../src/world.ts) and [`src/viewer/server.ts`](../src/viewer/server.ts) and [`src/webui/client.js`](../src/webui/client.js).
 
 # Operations
 
@@ -44,6 +44,19 @@ For example, a fixed viewer port and the shipped search budgets:
 Search can return completed candidates or the disclosed one-step fallback when a budget is exhausted. Larger budgets allow more search; they do not guarantee a better move. Map scans and fallback work can extend elapsed time beyond the cooperative decision budget.
 
 ## Accounts and admission
+
+The World's **加入房间** panel accepts a room name or a full link for the configured server.
+**加入并委托 S1** requests admission and delegates the game without voting. The start-vote
+button becomes available only after a lobby snapshot confirms admission. Sending a vote and
+confirming `lobby.isForcing` produce separate status messages. Room and viewer links use the
+current instance; disconnects clear the room link. The panel uses the engine's existing game
+connection. Its browser asset is self-contained ESM, shipped through `cortico.webUiClient`.
+
+The page distinguishes missing account configuration, pending/confirmed/rejected username
+registration, waiting for S2, task execution, blocked tasks and S1 errors. An existing Bot ID
+alone does not verify the public username. Connection errors retain their transport cause;
+server rejection text is shown separately. A timeout does not establish server shutdown.
+
 
 Select the S1 backend with `agent.backend`: `legacy` preserves existing behavior;
 `city-half-1` requires Python 3.10+ and uses `agent.pythonExecutable` and

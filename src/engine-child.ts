@@ -116,6 +116,11 @@ async function handle(req: EngineRequest, signal: AbortSignal): Promise<unknown>
     for (const [type, token] of renderByType) if (token === req.token) renderByType.delete(type);
     return render ? await render() : null;
   }
+  if (req.kind === 'panel') {
+    const outcome = await world.webUi().invoke!(req.panel, req.method, req.args);
+    pushStatus();
+    return outcome;
+  }
   const tool = world.tools().find((candidate) => candidate.name === req.name);
   if (!tool) throw new Error(`Unknown Generals tool: ${req.name}`);
   const outcome = await withAnchors({ sess: req.role, ...(req.callId ? { call: req.callId } : {}), ...(req.round !== undefined ? { round: req.round } : {}) }, () => tool.handler(req.args, {

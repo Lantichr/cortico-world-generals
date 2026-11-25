@@ -1,0 +1,14 @@
+﻿.generals-room { display: grid; gap: 12px; max-width: 760px; color: inherit; }
+.generals-room dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+.generals-room dt { opacity: .7; }
+.generals-room dd { margin: 0; overflow-wrap: anywhere; }
+.generals-room p { margin: 0; line-height: 1.6; }
+.generals-room form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.generals-room label { display: grid; gap: 6px; flex: 1 1 280px; }
+.generals-room input { box-sizing: border-box; width: 100%; }
+.generals-room input, .generals-room button { padding: 8px 12px; border: 1px solid currentColor; border-radius: 5px; font: inherit; color: inherit; background: transparent; }
+.generals-room button { cursor: pointer; }
+.generals-room :disabled { opacity: .5; cursor: default; }
+.generals-room-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.generals-room a { color: inherit; text-decoration: underline; }
+.generals-room-error { color: #d34d4d; overflow-wrap: anywhere; }

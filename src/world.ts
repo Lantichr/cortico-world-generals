@@ -1,9 +1,11 @@
+import { parseRoom, roomUrl } from './rooms.ts';
+import type { GeneralsOnboardingState } from './onboarding.ts';
 import { strategyToolDescriptions } from './strategy-tools.ts';
 import { hasAllies } from './teams.ts';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import type { World, WorldHost, WorldWebUiDecl, ToolDef, ToolTag } from 'cortico/core/types.ts';
-import { nowIso } from 'cortico/core/util.ts';
+import { nowIso, nullLogger } from 'cortico/core/util.ts';
 import { GENERALS_CONFIG_GROUP, GENERALS_DEFAULTS, GENERALS_SECRET, type GeneralsConfigSection } from './config.ts';
 import { GeneralsClient } from './client.ts';
 import { GENERALS_ARMY_LIMITS, GeneralsState } from './state.ts';
@@ -30,12 +32,6 @@ interface MoveCheck {
 function roomOptions(state: GeneralsState): Record<string, unknown> {
   return state.start.options && typeof state.start.options === 'object' && !Array.isArray(state.start.options)
     ? state.start.options as Record<string, unknown> : {};
-}
-function roomUrl(serverUrl: string, room: string): string {
-  const server = new URL(serverUrl);
-  const host = server.hostname === 'botws.generals.io' ? 'bot.generals.io'
-    : server.hostname === 'ws.generals.io' ? 'generals.io' : server.host;
-  return `${server.protocol === 'wss:' ? 'https:' : 'http:'}//${host}/games/${encodeURIComponent(room)}`;
 }
 function roomModifiers(state: GeneralsState): number[] {
   const start = state.start.modifiers;
@@ -83,6 +79,10 @@ export class GeneralsWorld implements World {
   private lobby: Record<string, unknown> | null = null;
   private lastError: { event: string; args: unknown[] } | null = null;
   private phase = 'offline';
+  private connectionError: string | null = null;
+  private usernameConfirmed: string | null = null;
+  private usernameRegistration: 'unknown' | 'requested' | 'confirmed' | 'rejected' = 'unknown';
+  private votePending = false;
   private revision = 0;
   private lastSnapshotAtMs = -Infinity;
   private readonly executor: MoveExecutor;
@@ -119,6 +119,7 @@ export class GeneralsWorld implements World {
     this.intents = new IntentController(this.cfg.agent.backend !== 'city-half-1');
     this.viewer = new GeneralsViewerServer({ preferredPort: this.cfg.viewer.port, snapshot: () => this.viewerSnapshot() });
     this.client = new GeneralsClient((name, args) => this.onEvent(name, args), (reason) => {
+      this.connectionError = reason;
       this.reset('disconnected');
       this.emit('connection', { status: 'disconnected', phase: this.phase, room: this.room, reason });
     });
@@ -138,15 +139,83 @@ export class GeneralsWorld implements World {
   get viewerPort(): number | null { return this.viewer.port; }
 
   webUi(): WorldWebUiDecl {
+    const status = this.onboardingStatus();
     return {
       label: 'Generals',
-      lamps: [{ label: '连接', state: this.client.connected ? 'online' : this.phase === 'connecting' ? 'loading' : this.phase === 'disconnected' ? 'error' : 'offline', hint: this.userId ? this.phase : `${GENERALS_SECRET} 未配置` },
+      lamps: [{ label: '连接', state: this.client.connected ? 'online' : this.phase === 'connecting' ? 'loading' : this.phase === 'disconnected' ? 'error' : 'offline', hint: this.userId ? status.connection : `${GENERALS_SECRET} 未配置` },
         ...(this.viewerError ? [{ label: '画面', state: 'error' as const, hint: this.viewerError }] : [])],
-      badges: [{ label: '对局', value: this.phase }, { label: '房间', value: this.room ?? '—' }, { label: '控制', value: this.control === 'autonomous' ? this.operatorPaused ? 'S1 暂停' : 'S1 自主' : '手动' }],
-      links: this.viewer.running ? [{ label: '对局画面', href: this.viewer.viewerUrl }] : [],
+      badges: [{ label: '对局', value: status.phaseLabel }, { label: '房间', value: this.room ?? '—' },
+        { label: '执行', value: status.execution }],
+      links: [...(this.viewer.running ? [{ label: '对局画面', href: this.viewer.viewerUrl }] : []),
+        ...(status.roomUrl ? [{ label: '真人加入房间', href: status.roomUrl }] : [])],
+      panels: [{ id: 'room', title: '加入房间' }],
+      invoke: (panel, method, args) => this.invokePanel(panel, method, args),
       config: [GENERALS_CONFIG_GROUP],
       promptDocs: [{ key: 'worlds.generals.envPrompt', title: 'Generals · 环境提示词', description: 'Bot Server 的观测、战争迷雾与移动回执契约。', path: fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url)), role: 'envPrompt' }],
     };
+  }
+
+  private onboardingStatus(): GeneralsOnboardingState {
+    const phases: Record<string, string> = { offline: '未启动', connecting: '连接中', connected: '已连接，未入房',
+      disconnected: '连接中断', 'join-requested': '等待大厅确认', lobby: '已入房',
+      playing: '对局中', won: '本局获胜', lost: '本局结束' };
+    const intent = this.intents.snapshot();
+    const decision = this.lastDecision;
+    const voted = this.lobby?.isForcing === true;
+    let execution = this.control === 'manual' ? '尚未委托 S1' : '等待开局';
+    if (this.agentError) execution = 'S1 执行出错';
+    else if (this.control === 'autonomous' && this.operatorPaused) execution = 'S1 已暂停';
+    else if (this.phase === 'playing' && this.control === 'autonomous') {
+      if (!this.cityHalf) execution = 'S1 自主对局';
+      else if (intent.status === 'completed') execution = '任务已完成，等待 S2';
+      else if (!intent.active || ['expired', 'invalidated', 'cancelled'].includes(intent.status)) execution = '等待 S2 下达任务';
+      else if (intent.status === 'preempted') execution = '紧急抢占任务';
+      else if (intent.status === 'blocked') execution = '任务受阻';
+      else if (!decision || decision.observedTurn !== this.state?.turn) execution = '等待 S1 决策';
+      else execution = decision.kind === 'move' ? '正在执行任务' : '任务等待中';
+    } else if (this.phase === 'won' || this.phase === 'lost') execution = '本局结束';
+    let nextStep = '输入房间名或房间链接，加入并委托 S1。首局可使用标准 1v1。';
+    if (!this.userId) nextStep = `在部署 .env 配置 ${GENERALS_SECRET} 后重启 World。`;
+    else if (!this.host || !this.client.connected) nextStep = '启动或重启 World，确认连接状态。';
+    else if (this.usernameRegistration === 'rejected' && !this.room) nextStep = '查看用户名注册错误，确认账号用户名后再入房。';
+    else if (this.phase === 'join-requested') nextStep = '等待服务器确认进入大厅。';
+    else if (this.phase === 'lobby') nextStep = voted ? '开始票已由大厅确认，等待对局开始。'
+      : this.votePending ? '开始票已发送，等待大厅确认。' : '打开房间链接，真人入房后再投开始票。';
+    else if (this.phase === 'playing') nextStep = this.agentError ? '查看执行错误，修正配置后重新委托 S1。'
+      : this.control === 'manual' ? '通过 generals_start_agent 委托本局，或使用手动移动工具。'
+      : this.cityHalf && intent.status === 'blocked' ? `任务受阻（${intent.reason ?? '原因待确认'}），请让 S2 按最新摘要调整任务。`
+      : this.cityHalf ? '通过控制台让模型读取战略摘要并下达有效任务。' : 'S1 正在独立对局。';
+    else if (this.phase === 'won' || this.phase === 'lost') nextStep = '通过 generals_leave 退出本局，再加入并委托下一局。';
+    const error = this.agentError ?? (this.lastError ? `${this.lastError.event}: ${JSON.stringify(this.lastError.args)}` : this.connectionError);
+    return {
+      phase: this.phase, phaseLabel: phases[this.phase] ?? this.phase,
+      connection: !this.userId ? '未配置 Bot ID' : this.client.connected ? '已连接服务器'
+        : this.phase === 'connecting' ? '正在连接服务器' : '尚未连接服务器',
+      account: this.usernameRegistration === 'rejected' ? '用户名注册被拒绝'
+        : this.usernameRegistration === 'requested' ? '等待用户名注册确认'
+        : this.usernameConfirmed ? `用户名已确认 ${this.usernameConfirmed}`
+        : this.usernameRegistration === 'confirmed' ? '用户名注册已确认'
+        : this.userId ? 'Bot ID 已配置，用户名待确认' : '未配置 Bot ID',
+      execution, nextStep, error: error && this.userId ? error.replaceAll(this.userId, '[private account]') : error,
+      room: this.room, roomUrl: this.room ? roomUrl(this.cfg.serverUrl, this.room) : null,
+      viewerUrl: this.viewer.running ? this.viewer.viewerUrl : null,
+      roomPlaceholder: roomUrl(this.cfg.serverUrl, 'your-room'),
+      canJoin: Boolean(this.host && this.userId && this.client.connected && !this.room && !this.operatorPaused),
+      canVote: this.phase === 'lobby' && this.client.connected && !this.operatorPaused && !this.votePending && !voted,
+    };
+  }
+
+  private async invokePanel(panel: string, method: string, args: unknown[]): Promise<GeneralsOnboardingState> {
+    if (panel !== 'room') throw new Error('Unknown Generals panel');
+    if (method === 'status') return this.onboardingStatus();
+    if (method !== 'join' && method !== 'vote') throw new Error('Unknown room operation');
+    if (method === 'vote' && !this.onboardingStatus().canVote) throw new Error('等待大厅确认入房后再投开始票');
+    const name = method === 'join' ? 'generals_start_agent' : 'generals_set_force_start';
+    const value = method === 'join' ? { room: args[0], forceStart: false } : { enabled: true };
+    const tool = this.tools().find(candidate => candidate.name === name)!;
+    const outcome = await tool.handler(value, { role: 'operator', log: this.host?.log ?? nullLogger() });
+    if (typeof outcome !== 'string' && outcome.failed) throw new Error(outcome.text);
+    return this.onboardingStatus();
   }
 
   async start(host: WorldHost): Promise<void> {
@@ -160,12 +229,14 @@ export class GeneralsWorld implements World {
       }
     }
     if (!this.userId) return;
+    this.connectionError = null;
     this.phase = 'connecting';
     try {
       await this.client.start(this.cfg.serverUrl, this.cfg.connectTimeoutMs);
       this.phase = 'connected';
       this.emit('connection', { status: 'connected', phase: this.phase, room: this.room });
     } catch (error) {
+      this.connectionError = String(error);
       await this.client.stop();
       this.reset('disconnected');
       await this.viewer.stop();
@@ -272,7 +343,7 @@ export class GeneralsWorld implements World {
         return { ...planGather(state, parseGatherOptions(state, args)), moveProgress: this.moveProgress() };
       }),
       tool('start_agent', (taskOnly ? 'Delegate one supported game to task-only S1. It waits without an unfinished valid intent, including after completion, clearing or expiry. ' : '') + 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. Legacy chooses goals and plays without model replies; city-half-1 only executes S2 tasks and permitted emergency preemptions. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
-        room: { type: 'string', minLength: 1, description: '当前无房间时必填；有房间时只可填当前房间。' },
+        room: { type: 'string', minLength: 1, description: '房间名或当前服务器的完整 /games/<room> 链接；当前无房间时必填，有房间时只可填当前房间。' },
         forceStart: { type: 'boolean', default: false, description: 'true 表示入房确认后自动投本局开始票；省略时不投。' },
       }, [], (args) => this.startAgent(args)),
       tool('stop_agent', 'Revoke autonomous control and request clearing remaining server moves. Retains the game for manual play. A clear request does not confirm that the server queue is empty; actions already executed cannot be recalled.', ['act'], {}, [], () => {
@@ -303,7 +374,7 @@ export class GeneralsWorld implements World {
           finally { this.reportAgent(true); }
           return this.strategyBrief();
         }),
-      tool('join_private', 'Send a request to join a custom room on the configured server.', ['act'], { room: { type: 'string', minLength: 1 } }, ['room'], (args) => {
+      tool('join_private', 'Send a request to join a custom room on the configured server. Accepts a room name or its full /games/<room> link on that server.', ['act'], { room: { type: 'string', minLength: 1 } }, ['room'], (args) => {
         return this.joinRoom(args.room);
       }),
       tool('set_force_start', 'Set your force-start vote in the current custom room.', ['act'], { enabled: { type: 'boolean' } }, ['enabled'], (args) => {
@@ -311,6 +382,7 @@ export class GeneralsWorld implements World {
         if (!this.room || this.state) throw new Error('A custom room lobby is required');
         if (typeof args.enabled !== 'boolean') throw new Error('enabled must be boolean');
         this.client.send('set_force_start', this.room, args.enabled);
+        this.votePending = true;
         return { sent: 'set_force_start', enabled: args.enabled };
       }),
       tool('attack', 'Append one adjacent move, or report it as skipped if either endpoint is a known mountain. sent=null means nothing sent. Use queue_moves for batches or move_path for a route. Receipts confirm sending only; queued sources may become owned later.', ['act'], {
@@ -357,6 +429,7 @@ export class GeneralsWorld implements World {
       tool('set_username', 'Set an account username once. The Bot Server requires the [Bot] prefix and a unique name.', ['act'], { username: { type: 'string' } }, ['username'], (args) => {
         if (typeof args.username !== 'string' || !args.username.startsWith('[Bot]')) throw new Error('username must start with [Bot]');
         this.client.send('set_username', this.userId, args.username);
+        this.usernameRegistration = 'requested';
         return { sent: 'set_username', username: args.username };
       }),
     ];
@@ -374,6 +447,12 @@ export class GeneralsWorld implements World {
       const data = this.object(args[0]);
       if (!Number.isSafeInteger(data.playerIndex) || (data.playerIndex as number) < 0) throw new Error('Invalid playerIndex');
       this.state = new GeneralsState(data.playerIndex as number, data);
+      const username = Array.isArray(data.usernames) ? data.usernames[data.playerIndex as number] : null;
+      if (typeof username === 'string' && username) {
+        this.usernameConfirmed = username;
+        this.usernameRegistration = 'confirmed';
+      }
+      this.votePending = false;
       this.gameId = randomUUID();
       this.strategyReportRevision++;
       this.controlEpoch++;
@@ -434,6 +513,7 @@ export class GeneralsWorld implements World {
     } else if (name === 'queue_update') {
       if (this.room) {
         this.lobby = this.object(args[0]);
+        this.votePending = false;
         if (this.phase === 'join-requested') this.phase = 'lobby';
         this.voteForAgent();
       }
@@ -442,9 +522,14 @@ export class GeneralsWorld implements World {
       if (this.phase === 'join-requested' || this.phase === 'lobby') this.reset('connected');
       this.emit('lobby', { event: name, args });
     } else if (name === 'error_set_username' && args[0] === '') {
+      this.usernameRegistration = 'confirmed';
       this.lastError = null;
       this.emit('account', { event: name, args });
     } else if (name === 'gio_error' || name.startsWith('error')) {
+      if (name === 'error_set_username') {
+        this.usernameRegistration = 'rejected';
+      }
+      this.votePending = false;
       this.lastError = { event: name, args };
       if (name === 'gio_error' && this.phase === 'join-requested') this.reset('connected');
       this.emit('error', { event: name, args });
@@ -526,9 +611,8 @@ export class GeneralsWorld implements World {
 
   private joinRoom(value: unknown) {
     if (this.operatorPaused) throw new Error('Operator paused room actions');
-    if (typeof value !== 'string' || !value.trim()) throw new Error('room must be nonempty');
+    const room = parseRoom(value, this.cfg.serverUrl);
     if (this.room) throw new Error('Leave the current room first');
-    const room = value.trim();
     this.client.send('join_private', room, this.userId);
     this.room = room;
     this.lastError = null;
@@ -539,12 +623,12 @@ export class GeneralsWorld implements World {
   private startAgent(args: Record<string, unknown>) {
     if (this.operatorPaused) throw new Error('Operator paused S1');
     if (args.forceStart !== undefined && typeof args.forceStart !== 'boolean') throw new Error('forceStart must be boolean');
-    if (args.room !== undefined && (typeof args.room !== 'string' || !args.room.trim())) throw new Error('room must be nonempty');
+    const room = args.room === undefined ? undefined : parseRoom(args.room, this.cfg.serverUrl);
     if (this.phase === 'won' || this.phase === 'lost') throw new Error('Leave the completed game before starting another agent game');
-    if (this.room && args.room !== undefined && (args.room as string).trim() !== this.room) throw new Error('Leave the current room before choosing another room');
+    if (this.room && room !== undefined && room !== this.room) throw new Error('Leave the current room before choosing another room');
     if (this.control === 'autonomous') return this.agentStatus();
     if (this.state) this.assertAgentRules();
-    if (!this.room) this.joinRoom(args.room);
+    if (!this.room) this.joinRoom(room);
     this.controlEpoch++;
     this.control = 'autonomous';
     this.strategyReportsEnabled = true;
@@ -565,6 +649,7 @@ export class GeneralsWorld implements World {
     if (this.control !== 'autonomous' || this.operatorPaused || !this.agentForceStart || this.agentVoted
       || this.phase !== 'lobby' || !this.room) return;
     this.client.send('set_force_start', this.room, true);
+    this.votePending = true;
     this.agentVoted = true;
   }
 
@@ -824,6 +909,8 @@ export class GeneralsWorld implements World {
 
   private reset(phase: string): void {
     this.phase = phase;
+    this.votePending = false;
+    if (this.usernameRegistration === 'requested') this.usernameRegistration = 'unknown';
     this.room = null;
     this.lobby = null;
     this.state = null;

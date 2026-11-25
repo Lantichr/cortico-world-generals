@@ -28,7 +28,9 @@
     "kind": "world",
     "api": 6,
     "displayName": "Generals",
-    "describe": "describe.json"
+    "describe": "describe.json",
+    "webUiClient": "src/webui/client.js",
+    "webUiStyle": "src/webui/style.css"
   },
   "files": [
     "src",
@@ -55,7 +57,8 @@
     "eval:prompts": "node --import tsx scripts/eval-prompts.ts",
     "eval:round-robin": "node --import tsx scripts/eval-round-robin.ts",
     "start:server": "pnpm --dir tools/local-server start",
-    "test:server": "pnpm --dir tools/local-server test"
+    "test:server": "pnpm --dir tools/local-server test",
+    "typecheck:web": "tsc -p tsconfig.web.json"
   },
   "dependencies": {
     "ws": "^8.18.0"

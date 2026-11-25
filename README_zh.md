@@ -45,13 +45,17 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
    { "worlds": { "generals": { "enabled": true } } }
    ```
 
-3. 重启宿主，调用 `generals_observe` 核对连接。账号尚无用户名时，用 `generals_set_username` 注册一次唯一的 `[Bot]` 开头名称。服务端 `error_set_username` 回复为空字符串才确认成功，对应事件为 `generals.account`。
+3. 重启宿主，打开 Generals World 页的“加入房间”。页面显示连接、账号、入房和任务执行状态。账号尚无用户名时，让模型调用 `generals_set_username` 注册一次唯一的 `[Bot]` 开头名称；收到成功回执后才显示确认。默认 city-half-1 需要 Python 3.10+。
 
-4. 默认采用 S2 指挥 S1，调用 `generals_start_agent({"room":"your-room","forceStart":true})`。S1 会请求入房，确认后投开始票；无需模型持续回复即可继续游戏。S2 用 `generals_strategy_brief` 读取摘要，再用 `generals_set_intent` 指定目标；完整替换、版本号和约束规则见[工具契约](docs/contracts.md#control-and-strategic-intents)。
+4. 在“房间名或房间链接”输入 `your-room` 或 `https://bot.generals.io/games/your-room`，点击“加入并委托 S1”。等待“已入房”后，复制或打开真人加入链接。首局可用标准 1v1。
 
-5. 操作者要求手动对局时调用 `generals_join_private({"room":"your-room"})`。`join-requested` 只表示已请求，`phase=lobby` 才确认入房。真人打开 `https://bot.generals.io/games/your-room`，调用 `generals_set_force_start({"enabled":true})` 投开始票。开局后读取地图，用 `generals_attack`、`generals_move_path` 或 `generals_queue_moves` 提交相邻移动。
+5. 真人入房后点击“投开始票”。页面区分“已发送”和大厅确认；对局开始以“对局中”为准。也可在控制台让模型调用 `generals_start_agent({"room":"your-room","forceStart":false})` 入房，再调用 `generals_set_force_start({"enabled":true})` 投票。两种入房工具都接受当前服务器的完整房间链接。链接属于其他站点时会提示当前服务器地址。
 
-6. 在 Generals World 页面打开 **对局画面**。结束后先 `generals_leave`，再加入下一局；S1 需要重新委托。
+6. 开局后让模型读取 `generals_strategy_brief` 并通过 `generals_set_intent` 下达目标。默认 city-half-1 在无有效任务、任务完成或到期后等待 S2；页面会显示等待、执行、受阻或错误。任务执行和替换见[工具契约](docs/contracts.md#control-and-strategic-intents)。
+
+7. 在 World 页打开“对局画面”。用 `generals_stop_agent` 停止 S1；结束后先 `generals_leave`，再加入下一局并重新委托。操作者要求手动对局时，用 `generals_join_private` 入房，开局后读取地图并使用移动工具。
+
+可以直接向模型说“加入 `https://bot.generals.io/games/your-room`，先别投开始票，把真人加入链接给我”；就绪后再说“投开始票，开局后按标准 1v1 对弈”。
 
 上面的示例是工具名及参数对象，宿主向 Persona 提供这些工具，没有单独的游戏命令行。
 
@@ -99,6 +103,7 @@ Python 配置、状态字段与迁移方法见 [city-half-1 接入说明](docs/c
 corepack pnpm install
 pnpm test
 pnpm typecheck
+pnpm typecheck:web
 pnpm check:package
 pnpm check:host-patch
 ```

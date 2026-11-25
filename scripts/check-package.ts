@@ -26,6 +26,7 @@ const required = [
   'describe.json',
   'src/index.ts', 'src/definition.ts', 'src/config.ts', 'src/world.ts', 'src/proxy.ts',
   'src/engine-child.ts', 'src/engine-ipc.ts', 'src/ENV_PROMPT.md',
+  'src/webui/client.js', 'src/webui/style.css', 'src/onboarding.ts', 'src/rooms.ts',
   'src/agent/agent.ts', 'src/viewer/server.ts', 'src/viewer/contracts.ts',
   'src/agent/city-half.ts', 'src/agent/python-channel.ts', 'src/agent/city-half/adapter.py',
   'src/agent/city-half/backend.py', 'src/agent/city-half/native_candidate.py', 'src/agent/city-half/rpc.py',
@@ -109,6 +110,9 @@ async function smoke(definition: WorldDefinition<GeneralsConfigSection>, backend
     };
     const declaration = () => running.webUi?.('en');
     await world.start(host);
+    const onboarding = await declaration()!.invoke!('room', 'status', []) as { canJoin: boolean; roomUrl: string | null };
+    assert.equal(onboarding.canJoin, true);
+    assert.equal(onboarding.roomUrl, null);
     await until(() => Boolean(declaration()?.links?.length));
     const viewerUrl = declaration()!.links![0].href;
     for (const path of ['/viewer', '/viewer/app.js', '/viewer/styles.css']) {
@@ -229,9 +233,10 @@ try {
   assert.equal(definition.id, 'generals');
   const report = await dryMountWorld(definition as unknown as WorldDefinition<WorldSection>, {
     scratchDir: join(temporary, 'dry-mount'), packageDir: packedRoot,
+    hasWebUiClient: Boolean(parsed.manifest.webUiClient),
   });
   assert.deepEqual(report.failures, []);
-  for (const warning of report.warnings) console.warn(warning);
+  assert.deepEqual(report.warnings, []);
   const described = await checkDescribe('world', definition, parsed.manifest.describe, {
     scratchDir: join(temporary, 'describe'), packageDir: packedRoot,
   });

@@ -45,13 +45,17 @@ Before publication, clone this repository, run `pnpm install`, and select its di
    { "worlds": { "generals": { "enabled": true } } }
    ```
 
-3. Restart the host and read `generals_observe` to verify the connection. If the account needs a username, call `generals_set_username` once with a unique name beginning with `[Bot]`. Registration is confirmed by an empty `error_set_username` server reply, delivered as `generals.account`.
+3. Restart the host and open **加入房间** on the Generals World page. It shows connection, account, admission and task status. If the account needs a username, ask the model to call `generals_set_username` with a unique `[Bot]` name. The page confirms registration only after a successful server reply. The default city-half-1 backend requires Python 3.10+.
 
-4. For the default S2/S1 workflow, call `generals_start_agent({"room":"your-room","forceStart":true})`. S1 joins the room and votes after admission. The city-half-1 backend waits until a valid task is submitted and after a task completes or expires. Legacy can play without further model replies. As S2, use `generals_strategy_brief` and `generals_set_intent` to select goals; read [the control contract](docs/contracts.md#control-and-strategic-intents) before replacing an intent.
+4. Enter `your-room` or `https://bot.generals.io/games/your-room` and select **加入并委托 S1**. Wait for confirmed lobby admission, then copy or open the human room link. Start with standard 1v1.
 
-5. For explicit manual play, call `generals_join_private({"room":"your-room"})`. A `join-requested` phase only confirms the request; wait for `phase=lobby`. A human can join `https://bot.generals.io/games/your-room`. Use `generals_set_force_start({"enabled":true})` to vote to start, then read the map and submit adjacent moves.
+5. Once the human has joined, select **投开始票**. The page distinguishes a sent vote from server confirmation. Alternatively, ask the model to call `generals_start_agent({"room":"your-room","forceStart":false})`, then `generals_set_force_start({"enabled":true})` when ready. Both join tools accept full room links for the configured server. A link for another site is rejected with the expected server address.
 
-6. Open **对局画面** on the Generals World page to watch. After a result, call `generals_leave` before joining another game. S1 delegation lasts one game.
+6. Once playing, ask the model to read `generals_strategy_brief` and submit goals with `generals_set_intent`. The default city-half-1 backend waits without a valid task and after completion or expiry. The page shows waiting, execution, blocked tasks and errors. See [the control contract](docs/contracts.md#control-and-strategic-intents) for task submission and replacement.
+
+7. Open **对局画面** to watch. Use `generals_stop_agent` to stop S1. After a result, call `generals_leave`, join the next room and delegate again. For explicit manual play, use `generals_join_private`, then read the map and issue movement tools after game start.
+
+For example, tell the model “Join `https://bot.generals.io/games/your-room`, do not vote yet, and give me the human room link.” Once ready, say “Vote to start and play standard 1v1 after the game begins.”
 
 Tool examples show names and argument objects, not a separate command-line interface. The host exposes the tools to its Persona.
 
@@ -98,6 +102,7 @@ Use Node.js 24.15+ or 22.22.2+ for development with the pinned pnpm version.
 corepack pnpm install
 pnpm test
 pnpm typecheck
+pnpm typecheck:web
 pnpm check:package
 pnpm check:host-patch
 ```

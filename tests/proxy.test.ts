@@ -79,6 +79,26 @@ async function fixture(options: { handshake?: boolean; initialPaused?: boolean; 
 afterEach(async () => { for (const stop of cleanup.splice(0).reverse()) await stop(); });
 
 describe('GeneralsWorldProxy with a real engine and local protocol server', () => {
+  it('forwards room-panel admission and vote operations through the engine and clears links after disconnect', async () => {
+    const f = await fixture();
+    const panel = (method: string, args: unknown[] = []) => f.proxy.webUi().invoke!('room', method, args) as Promise<any>;
+    expect(await panel('status')).toMatchObject({ canJoin: true, canVote: false });
+    const link = f.cfg.serverUrl.replace('ws:', 'http:').split('/socket.io/')[0] + '/games/panel-fixture';
+    await panel('join', [link]);
+    expect(await panel('status')).toMatchObject({ phase: 'join-requested', room: 'panel-fixture' });
+    await expect(panel('vote')).rejects.toThrow('大厅确认');
+    f.send('queue_update', { isForcing: false });
+    await waitFor(async () => (await panel('status')).canVote);
+    await panel('vote');
+    await waitFor(() => f.packets.some(p => p.includes('set_force_start')));
+    expect(f.packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2))))
+      .toEqual([['join_private', 'panel-fixture', 'fixture-private-account'], ['set_force_start', 'panel-fixture', true]]);
+    f.peers.at(-1)!.terminate();
+    await waitFor(async () => (await panel('status')).phase === 'disconnected');
+    expect(await panel('status')).toMatchObject({ roomUrl: null, canJoin: false, canVote: false,
+      error: expect.any(String) });
+  });
+
   it('joins, votes and moves without the optional pause hook, then stops autonomous moves through stop_agent', async () => {
     const f = await fixture({ pauseHook: false });
     const requests = () => f.packets.filter((packet) => packet.startsWith('42')).map((packet) => JSON.parse(packet.slice(2)));
@@ -119,7 +139,7 @@ describe('GeneralsWorldProxy with a real engine and local protocol server', () =
     expect(await f.call('attack', { from: 0, to: 1 })).toMatchObject({ failed: true, text: expect.stringContaining('No active map') });
     expect(await f.call('join_private', { room: 'fixture room' })).toContain('fixture%20room');
     f.send('queue_update', { players: 2 });
-    await waitFor(() => f.proxy.webUi().badges?.some((badge) => badge.value === 'lobby') === true);
+    await waitFor(() => f.proxy.webUi().badges?.some((badge) => badge.value === '已入房') === true);
     await f.call('set_force_start', { enabled: true });
     await waitFor(() => f.packets.some((packet) => packet.includes('set_force_start')));
     expect(f.packets.filter((packet) => packet.startsWith('42')).map((packet) => JSON.parse(packet.slice(2)))).toEqual([
@@ -249,6 +269,8 @@ describe('GeneralsWorldProxy with a real engine and local protocol server', () =
     await waitFor(() => child.exitCode !== null || child.signalCode !== null);
     expect(f.peers).toHaveLength(1);
     expect(await f.call('observe')).toMatchObject({ failed: true });
+    const status = await f.proxy.webUi().invoke!('room', 'status', []) as any;
+    expect(status).toMatchObject({ canJoin: false, phaseLabel: '引擎不可用', error: expect.stringContaining('Connection timed out') });
   });
 
   it('rejects startup when its engine exits and does not reconnect automatically', async () => {

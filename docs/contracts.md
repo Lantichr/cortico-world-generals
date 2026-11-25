@@ -1,6 +1,11 @@
-Owner: [`src/world.ts`](../src/world.ts), [`src/state.ts`](../src/state.ts), [`src/moves.ts`](../src/moves.ts), [`src/planning.ts`](../src/planning.ts) [`src/intent.ts`](../src/intent.ts) and [`src/agent/report.ts`](../src/agent/report.ts).
+Owner: [`src/world.ts`](../src/world.ts), [`src/state.ts`](../src/state.ts), [`src/moves.ts`](../src/moves.ts), [`src/rooms.ts`](../src/rooms.ts), [`src/planning.ts`](../src/planning.ts) [`src/intent.ts`](../src/intent.ts) and [`src/agent/report.ts`](../src/agent/report.ts).
 
 # Tools and event contracts
+
+`generals_join_private.room` and `generals_start_agent.room` accept a room name or a full
+HTTP(S) `/games/<room>` link for the configured server. Bot Server links use `bot.generals.io`.
+The origin must match the configured server's human endpoint; a link never changes server
+configuration. The decoded room name is submitted to the existing game connection.
 
 Tool descriptions and parameter schemas are declared by `GeneralsWorld.tools()`. Names begin with `generals_`; event types begin with `generals.`. The host exposes these tools to its Persona. The [operations guide](operations.md) covers setup, and the [architecture guide](architecture.md) describes S1 policy assumptions.
 

@@ -13,6 +13,7 @@ export interface EngineInit {
 export type EngineRequest =
   | { kind: 'init'; init: EngineInit }
   | { kind: 'tool'; name: string; args: Record<string, unknown>; role: string; callId?: string; round?: number }
+  | { kind: 'panel'; panel: string; method: string; args: unknown[] }
   | { kind: 'render'; token: number }
   | { kind: 'shutdown' };
 

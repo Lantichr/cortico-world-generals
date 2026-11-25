@@ -79,6 +79,25 @@ describe('default city-half-1 World control with a real Python process', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('distinguishes waiting for S2, executing, blocked and completed tasks on the World page', async () => {
+    const panel = () => world.webUi().invoke!('room', 'status', []) as Promise<any>;
+    await start();
+    expect((await panel()).execution).toBe('等待 S2 下达任务');
+    await intent(1, { goal: { kind: 'gather', target: { x: 1, y: 0 } } });
+    frame(2);
+    await until(() => attacks().length === 1);
+    expect((await panel()).execution).toBe('正在执行任务');
+    await intent(2, { goal: { kind: 'expand' }, constraints: { avoidTiles: [{ x: 0, y: 0 }, { x: 1, y: 0 }] } });
+    frame(3, { attackIndex: 1 });
+    await until(async () => (await status()).intent.status === 'blocked');
+    expect((await panel()).execution).toBe('任务受阻');
+    expect((await panel()).nextStep).toContain('任务受阻');
+    await intent(3, { goal: { kind: 'scout', target: { x: 1, y: 0 } } });
+    frame(4);
+    await until(async () => (await status()).intent.status === 'completed');
+    expect((await panel()).execution).toBe('任务已完成，等待 S2');
+  });
+
   it('submits an S2 gather move through the shared ledger and shows its execution and arrow', async () => {
     await start();
     expect(await intent(1, { goal: { kind: 'gather', target: { x: 1, y: 0 } },

@@ -45,8 +45,9 @@ describe('Generals extension contract', () => {
   });
 
   it('passes SDK dry mounting with default configuration and no account secret', async () => {
-    const report = await dryMountWorld(definition, { scratchDir, packageDir });
+    const report = await dryMountWorld(definition, { scratchDir, packageDir, hasWebUiClient: Boolean(packageJson.cortico.webUiClient) });
     expect(report.failures).toEqual([]);
+    expect(report.warnings).toEqual([]);
   });
 
   it('publishes a self-description matching live tools and the environment prompt', async () => {
@@ -54,6 +55,15 @@ describe('Generals extension contract', () => {
     expect(report.failures).toEqual([]);
     expect(report.warnings).toEqual([]);
     expect(packageJson.files).toContain(packageJson.cortico.describe);
+  });
+
+  it('ships a self-contained room-panel client and declares its server methods', () => {
+    const client = readFileSync(new URL('../' + packageJson.cortico.webUiClient, import.meta.url), 'utf8');
+    expect(client).toContain('export default { panels: { room: { mount } } }');
+    expect(readFileSync(new URL('../' + packageJson.cortico.webUiStyle, import.meta.url), 'utf8')).toContain('.generals-room');
+    const world = new GeneralsWorld(definition.defaults(), '', 'UTC');
+    expect(world.webUi().panels).toContainEqual({ id: 'room', title: '加入房间' });
+    expect(world.webUi().invoke).toBeTypeOf('function');
   });
 
   it('returns independent nested configuration objects for each deployment', () => {

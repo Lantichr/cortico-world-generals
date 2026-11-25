@@ -20,6 +20,7 @@ export class GeneralsWorldProxy implements World {
   private child: ChildProcess | null = null;
   private host: WorldHost | null = null;
   private ready = false;
+  private engineError: string | null = null;
   private stopping = false;
   private paused = false;
   private operatorPauseKnown = false;
@@ -56,6 +57,21 @@ export class GeneralsWorldProxy implements World {
       label: '暂停联动', state: this.operatorPauseKnown ? 'online' : 'offline',
       hint: this.operatorPauseKnown ? 'S1 跟随宿主提供的暂停状态' : '全局暂停不停止 S1；使用 generals_stop_agent 或停用 World 停止',
     }];
+    if (this.engineError && !this.declCache) {
+      decl.lamps = [{ label: '引擎', state: 'error', hint: this.engineError }, ...decl.lamps!];
+    }
+    decl.invoke = async (panel, method, args) => {
+      if (!this.ready) {
+        if (method === 'status') {
+          const status = await this.declarations.webUi().invoke!(panel, method, args);
+          return { ...(status as Record<string, unknown>),
+            ...(this.host || this.engineError ? { phaseLabel: '引擎不可用', nextStep: '重启 World 恢复连接。',
+              error: this.engineError } : {}) };
+        }
+        throw new Error('Generals engine is not running');
+      }
+      return this.rpc({ kind: 'panel', panel, method, args }, RPC_TIMEOUT_MS);
+    };
     return decl;
   }
 
@@ -69,6 +85,7 @@ export class GeneralsWorldProxy implements World {
     if (this.child) throw new Error('Generals engine is already started');
     this.host = host;
     this.stopping = false;
+    this.engineError = null;
     const child = fork(CHILD_ENTRY, [], { execArgv: childExecArgv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     this.child = child;
     this.declCache = { lamps: [{ label: '引擎', state: 'loading', hint: '启动中' }] };
@@ -87,6 +104,8 @@ export class GeneralsWorldProxy implements World {
       this.ready = true;
     } catch (error) {
       await this.stop();
+      const message = String(error);
+      this.engineError = this.userId ? message.replaceAll(this.userId, '[private account]') : message;
       throw error;
     }
   }
@@ -109,6 +128,7 @@ export class GeneralsWorldProxy implements World {
     this.host = null;
     this.operatorPauseKnown = false;
     this.paused = false;
+    this.engineError = null;
   }
 
   private onExit(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): void {
@@ -117,7 +137,8 @@ export class GeneralsWorldProxy implements World {
     this.ready = false;
     this.rejectPending(new Error('Generals engine exited'));
     if (this.stopping) return;
-    this.declCache = { lamps: [{ label: '引擎', state: 'error', hint: '已退出；重启 World 恢复连接' }], badges: [{ label: '对局', value: '引擎退出' }, { label: '房间', value: '—' }] };
+    this.engineError = '引擎已退出，请重启 World。';
+    this.declCache = { lamps: [{ label: '引擎', state: 'error', hint: '已退出；重启 World 恢复连接' }], badges: [{ label: '对局', value: '引擎退出' }, { label: '房间', value: '—' }], links: [] };
     const host = this.host;
     host?.log.error('Generals engine exited', { code, signal });
     void host?.pushEvent({

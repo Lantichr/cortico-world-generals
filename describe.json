@@ -437,7 +437,7 @@
           "room": {
             "type": "string",
             "minLength": 1,
-            "description": "当前无房间时必填；有房间时只可填当前房间。"
+            "description": "房间名或当前服务器的完整 /games/<room> 链接；当前无房间时必填，有房间时只可填当前房间。"
           },
           "forceStart": {
             "type": "boolean",
@@ -749,7 +749,7 @@
     },
     {
       "name": "generals_join_private",
-      "description": "Send a request to join a custom room on the configured server.",
+      "description": "Send a request to join a custom room on the configured server. Accepts a room name or its full /games/<room> link on that server.",
       "parameters": {
         "type": "object",
         "properties": {
