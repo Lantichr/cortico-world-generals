@@ -146,9 +146,9 @@ describe('GeneralsWorld with a local protocol server', () => {
     const panel = await mountRoomPanel();
     try {
       const { doc, window } = panel;
-      const input = doc.querySelector('input');
-      const form = doc.querySelector('form');
-      const join = doc.querySelector('button[type="submit"]');
+      const input = doc.querySelector('input[name=room]');
+      const form = input.closest('form');
+      const join = form.querySelector('button[type="submit"]');
       const vote = [...doc.querySelectorAll('button')].find((button: any) => button.textContent === '投开始票');
       expect(doc.body.textContent).toContain('已连接，未入房');
       expect(vote.disabled).toBe(true);
@@ -157,7 +157,7 @@ describe('GeneralsWorld with a local protocol server', () => {
       form.dispatchEvent(new window.Event('submit', { cancelable: true }));
       await waitFor(() => doc.body.textContent.includes('等待大厅确认'));
       expect(join.disabled).toBe(true);
-      expect(doc.querySelector('a').href).toBe(input.value);
+      expect(doc.querySelector('.generals-room-actions a[href*="/games/"]').href).toBe(input.value);
       expect(packets.filter(p => p.includes('join_private'))).toHaveLength(1);
       send('queue_update', { isForcing: false });
       await waitFor(async () => (await world.webUi().invoke!('room', 'status', []) as any).canVote);
@@ -174,7 +174,7 @@ describe('GeneralsWorld with a local protocol server', () => {
       await call('leave');
       panel.poll();
       await waitFor(() => !join.disabled);
-      expect(doc.querySelector('a').hidden).toBe(true);
+      expect(doc.querySelector('.generals-room-actions a[href*="/games/"]')).toBeNull();
     } finally { panel.close(); }
   });
 
@@ -182,11 +182,11 @@ describe('GeneralsWorld with a local protocol server', () => {
     const panel = await mountRoomPanel();
     try {
       const { doc, window } = panel;
-      const input = doc.querySelector('input'), form = doc.querySelector('form');
+      const input = doc.querySelector('input[name=room]'), form = input.closest('form');
       input.value = 'https://generals.io/games/wrong-server';
       form.dispatchEvent(new window.Event('submit', { cancelable: true }));
       await waitFor(() => doc.querySelector('[role="alert"]').textContent.includes('Room link must use'));
-      expect(doc.querySelector('button[type="submit"]').disabled).toBe(false);
+      expect(form.querySelector('button[type="submit"]').disabled).toBe(false);
       expect(packets.some(p => p.includes('join_private'))).toBe(false);
       input.value = 'correct-room';
       form.dispatchEvent(new window.Event('submit', { cancelable: true }));
@@ -246,9 +246,17 @@ describe('GeneralsWorld with a local protocol server', () => {
     expect(JSON.parse(await call('observe') as string)).toMatchObject({ room: null, agent: { control: 'manual' } });
   });
 
-  it('shows username registration only after acknowledgement and retains rejection detail', async () => {
+  it('registers a public name from the room panel and shows the server outcome', async () => {
+    const view = await mountRoomPanel();
     const panel = () => world.webUi().invoke!('room', 'status', []) as Promise<any>;
-    await call('set_username', { username: '[Bot] Fixture' });
+    try {
+      const input = view.doc.querySelector('input[name=username]');
+      input.value = 'Fixture';
+      input.closest('form').dispatchEvent(new view.window.Event('submit', { cancelable: true }));
+      await waitFor(() => packets.some(p => p.startsWith('42') && JSON.parse(p.slice(2))[0] === 'set_username'));
+      expect(packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2))))
+        .toEqual([['set_username', 'private-fixture-id', '[Bot] Fixture']]);
+    } finally { view.close(); }
     expect((await panel()).account).toBe('等待用户名注册确认');
     send('error_set_username', 'That username is taken');
     await waitFor(async () => (await panel()).account === '用户名注册被拒绝');

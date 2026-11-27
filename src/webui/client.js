@@ -9,7 +9,11 @@ async function mount(ctx) {
   const states = doc.createElement('dl');
   /** @type {Record<string, HTMLElement>} */
   const values = {};
-  for (const [key, label] of Object.entries({ connection: '连接', account: '账号', phaseLabel: '对局', execution: '执行' })) {
+  const backendLabels = {
+    'not-required': '自主对局（legacy）', unchecked: '等待检查', checking: '正在检查 Python',
+    ready: '模型指挥（Python 已就绪）', failed: 'Python 后端未能启动',
+  };
+  for (const [key, label] of Object.entries({ connection: '连接', account: '账号', backendCheck: '后端', phaseLabel: '对局', execution: '执行' })) {
     const term = doc.createElement('dt');
     term.textContent = label;
     const value = doc.createElement('dd');
@@ -19,7 +23,48 @@ async function mount(ctx) {
   const nextStep = doc.createElement('p');
   nextStep.setAttribute('role', 'status');
   const modelHint = doc.createElement('p');
-  modelHint.textContent = '用模型指挥时，建议选择响应快的模型。等待模型下达任务时，对局仍在继续。';
+  const accountForm = doc.createElement('form');
+  const accountLabel = doc.createElement('label');
+  accountLabel.textContent = '已有账号的私有 Bot ID';
+  const accountInput = doc.createElement('input');
+  accountInput.name = 'bot-id';
+  accountInput.type = 'password';
+  accountInput.autocomplete = 'off';
+  accountInput.required = true;
+  accountLabel.append(accountInput);
+  const saveAccount = doc.createElement('button');
+  saveAccount.type = 'submit';
+  saveAccount.textContent = '保存已有 Bot ID';
+  const createAccount = doc.createElement('button');
+  createAccount.type = 'button';
+  createAccount.textContent = '生成新 Bot ID';
+  accountForm.append(accountLabel, saveAccount, createAccount);
+  const nameForm = doc.createElement('form');
+  const nameLabel = doc.createElement('label');
+  nameLabel.textContent = '新账号的公开用户名';
+  const nameInput = doc.createElement('input');
+  nameInput.name = 'username';
+  nameInput.required = true;
+  nameInput.placeholder = '[Bot] YourName';
+  nameLabel.append(nameInput);
+  const register = doc.createElement('button');
+  register.type = 'submit';
+  register.textContent = '注册用户名';
+  nameForm.append(nameLabel, register);
+  const backendActions = doc.createElement('div');
+  backendActions.className = 'generals-room-actions';
+  const installPython = doc.createElement('a');
+  installPython.href = 'https://www.python.org/downloads/';
+  installPython.target = '_blank';
+  installPython.rel = 'noopener noreferrer';
+  installPython.textContent = '下载 Python';
+  const retryBackend = doc.createElement('button');
+  retryBackend.type = 'button';
+  retryBackend.textContent = '重新检查 Python';
+  const useLegacy = doc.createElement('button');
+  useLegacy.type = 'button';
+  useLegacy.textContent = '切换为自主模式并重启 World';
+  backendActions.append(installPython, retryBackend, useLegacy);
   const error = doc.createElement('p');
   error.className = 'generals-room-error';
   error.setAttribute('role', 'alert');
@@ -54,7 +99,7 @@ async function mount(ctx) {
     link.hidden = true;
   }
   actions.append(vote, copy, roomLink, viewerLink);
-  container.append(states, nextStep, form, modelHint, actions, error);
+  container.append(states, nextStep, accountForm, nameForm, backendActions, modelHint, form, actions, error);
   ctx.root.append(container);
   /** @type {GeneralsOnboardingState | null} */
   let state = null;
@@ -66,7 +111,13 @@ async function mount(ctx) {
   function render() {
     if (ctx.signal.aborted) return;
     if (state) {
-      for (const key of Object.keys(values)) values[key].textContent = String(state[/** @type {keyof GeneralsOnboardingState} */ (key)]);
+      for (const key of Object.keys(values)) values[key].textContent = key === 'backendCheck' ? backendLabels[state.backendCheck]
+        : String(state[/** @type {keyof GeneralsOnboardingState} */ (key)]);
+      modelHint.hidden = state.backendCheck === 'not-required';
+      const speedHint = '对局不会等待模型回复。建议选择响应快的模型。';
+      modelHint.textContent = state.modelName ? '当前模型：' + state.modelName + '。' + speedHint
+        : state.modelName === null && state.backendCheck === 'ready'
+          ? '请在宿主设置中选择响应快的模型。对局不会等待模型回复。' : speedHint;
       nextStep.textContent = state.nextStep;
       input.placeholder = state.roomPlaceholder;
       for (const [link, href] of /** @type {Array<[HTMLAnchorElement, string | null]>} */ ([[roomLink, state.roomUrl], [viewerLink, state.viewerUrl]])) {
@@ -75,6 +126,13 @@ async function mount(ctx) {
         else link.removeAttribute('href');
       }
     }
+    accountForm.hidden = !state?.canSaveAccount;
+    nameForm.hidden = !state?.canSetUsername;
+    backendActions.hidden = state?.backendCheck !== 'failed';
+    useLegacy.hidden = !state?.canUseLegacy;
+    accountInput.disabled = saveAccount.disabled = createAccount.disabled = busy || !state?.canSaveAccount;
+    nameInput.disabled = register.disabled = busy || !state?.canSetUsername;
+    retryBackend.disabled = useLegacy.disabled = busy || backendActions.hidden;
     join.disabled = busy || !state?.canJoin;
     input.disabled = busy || !state?.canJoin;
     vote.disabled = busy || !state?.canVote;
@@ -102,7 +160,7 @@ async function mount(ctx) {
       render();
     }
   }
-  /** @param {'join' | 'vote'} method @param {unknown[]} args */
+  /** @param {'join' | 'vote' | 'register_username' | 'save_account' | 'create_account' | 'retry_backend' | 'use_legacy'} method @param {unknown[]} args */
   async function act(method, args) {
     if (busy || ctx.signal.aborted) return;
     busy = true;
@@ -110,15 +168,43 @@ async function mount(ctx) {
     localError = '';
     render();
     try {
-      const result = /** @type {GeneralsOnboardingState} */ (await ctx.invoke(method, args));
-      if (!ctx.signal.aborted) state = result;
+      const result = await ctx.invoke(method, args);
+      if (!ctx.signal.aborted) {
+        if (result === null) {
+          state = null;
+          await ctx.refresh();
+        } else state = /** @type {GeneralsOnboardingState} */ (result);
+      }
     } catch (err) {
       if (!ctx.signal.aborted) localError = String(err);
     } finally {
       busy = false;
       render();
+      void refresh();
     }
   }
+  accountForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const id = accountInput.value.trim();
+    if (!busy && state?.canSaveAccount && id) {
+      accountInput.value = '';
+      void act('save_account', [id]);
+    }
+  }, { signal: ctx.signal });
+  createAccount.addEventListener('click', () => {
+    if (state?.canSaveAccount) {
+      accountInput.value = '';
+      void act('create_account', []);
+    }
+  }, { signal: ctx.signal });
+  nameForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (state?.canSetUsername && nameInput.value.trim()) void act('register_username', [nameInput.value.trim()]);
+  }, { signal: ctx.signal });
+  retryBackend.addEventListener('click', () => { void act('retry_backend', []); }, { signal: ctx.signal });
+  useLegacy.addEventListener('click', () => {
+    if (state?.canUseLegacy) void act('use_legacy', []);
+  }, { signal: ctx.signal });
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (state?.canJoin && input.value.trim()) void act('join', [input.value.trim()]);

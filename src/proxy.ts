@@ -1,11 +1,14 @@
 /** 主进程保留工具与控制台声明；游戏连接、地图与自主动作由引擎子进程持有。 */
+import { randomUUID } from 'node:crypto';
 import { fork, type ChildProcess } from 'node:child_process';
 import { emitLogNote, logChildStdio } from 'cortico/core/ipc-logger.ts';
 import type { DeferredRendered, ToolDef, World, WorldWebUiDecl, WorldHost } from 'cortico/core/types.ts';
 import { nowIso } from 'cortico/core/util.ts';
 import { childExecArgv } from 'cortico/extensions/runtime.ts';
-import { GENERALS_DEFAULTS, type GeneralsConfigSection } from './config.ts';
+import type { WorldContext } from 'cortico/world.ts';
+import { GENERALS_DEFAULTS, GENERALS_SECRET, type GeneralsConfigSection } from './config.ts';
 import type { ChildToMain, EngineNote, EngineRequest, HostRequest, MainToChild } from './engine-ipc.ts';
+import type { GeneralsOnboardingState } from './onboarding.ts';
 import { GeneralsWorld } from './world.ts';
 
 const CHILD_ENTRY = new URL('./engine-child.ts', import.meta.url);
@@ -16,7 +19,7 @@ const viewerPorts = new WeakMap<GeneralsConfigSection, number>();
 
 export class GeneralsWorldProxy implements World {
   readonly id = 'generals';
-  private readonly declarations: GeneralsWorld;
+  private declarations: GeneralsWorld;
   private child: ChildProcess | null = null;
   private host: WorldHost | null = null;
   private ready = false;
@@ -28,7 +31,10 @@ export class GeneralsWorldProxy implements World {
   private declCache: Pick<WorldWebUiDecl, 'lamps' | 'badges' | 'links'> | null = null;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 
-  constructor(private readonly cfg: GeneralsConfigSection, private readonly userId: string, private readonly timezone: string) {
+  private updatingSetup = false;
+
+  constructor(private readonly cfg: GeneralsConfigSection, private userId: string, private readonly timezone: string,
+    private readonly setup?: Pick<WorldContext<GeneralsConfigSection>, 'secret' | 'storeSecret' | 'persist' | 'restart'>) {
     this.declarations = new GeneralsWorld(cfg, userId, timezone);
   }
 
@@ -61,18 +67,60 @@ export class GeneralsWorldProxy implements World {
       decl.lamps = [{ label: '引擎', state: 'error', hint: this.engineError }, ...decl.lamps!];
     }
     decl.invoke = async (panel, method, args) => {
-      if (!this.ready) {
-        if (method === 'status') {
-          const status = await this.declarations.webUi().invoke!(panel, method, args);
-          return { ...(status as Record<string, unknown>),
-            ...(this.host || this.engineError ? { phaseLabel: '引擎不可用', nextStep: '重启 World 恢复连接。',
-              error: this.engineError } : {}) };
+      if (panel === 'room') {
+        if (method === 'save_account' || method === 'create_account' || method === 'use_legacy') {
+          await this.updateSetup(method, args[0]);
+          return null;
         }
-        throw new Error('Generals engine is not running');
+        if (method === 'status' || method === 'retry_backend') return this.roomStatus(method);
       }
+      if (!this.ready) throw new Error('Generals engine is not running');
       return this.rpc({ kind: 'panel', panel, method, args }, RPC_TIMEOUT_MS);
     };
     return decl;
+  }
+
+  private async roomStatus(method: 'status' | 'retry_backend'): Promise<GeneralsOnboardingState> {
+    const status = (this.ready
+      ? await this.rpc({ kind: 'panel', panel: 'room', method, args: [] }, RPC_TIMEOUT_MS)
+      : await this.declarations.webUi().invoke!('room', 'status', [])) as GeneralsOnboardingState;
+    let modelName: string | null = null;
+    try { modelName = this.host?.modelFacts.model()?.trim() || null; } catch { /* No active model. */ }
+    const canSaveAccount = Boolean(this.setup?.storeSecret && !this.setup.secret(GENERALS_SECRET) && !this.updatingSetup);
+    return {
+      ...status,
+      ...(canSaveAccount ? { nextStep: '生成新 Bot ID，或保存已有账号的 Bot ID。' } : {}),
+      ...(!this.ready && (this.host || this.engineError) ? { phaseLabel: '引擎不可用', nextStep: '重启 World 恢复连接。',
+        error: this.engineError } : {}),
+      canSaveAccount,
+      canUseLegacy: Boolean(this.setup?.persist && this.cfg.enabled && status.backendCheck === 'failed' && !status.room && !this.updatingSetup),
+      modelName,
+    };
+  }
+
+  private async updateSetup(method: 'save_account' | 'create_account' | 'use_legacy', value: unknown): Promise<void> {
+    const setup = this.setup;
+    if (!setup || this.updatingSetup) throw new Error('当前无法修改开局设置');
+    this.updatingSetup = true;
+    try {
+      if (method === 'use_legacy') {
+        const status = await this.roomStatus('status');
+        if (status.room) throw new Error('请先离开房间，再切换后端');
+        if (!this.cfg.enabled || status.backendCheck !== 'failed') throw new Error('当前无需切换到自主模式');
+        setup.persist({ agent: { backend: 'legacy' } });
+      } else {
+        if (setup.secret(GENERALS_SECRET)) throw new Error('已配置 Bot ID');
+        const id = method === 'create_account' ? randomUUID() : typeof value === 'string' ? value.trim() : '';
+        if (!/^[a-zA-Z0-9_.:-]{1,256}$/.test(id)) throw new Error('Bot ID 须为 1–256 个字母、数字或 . _ : -');
+        try { setup.storeSecret(GENERALS_SECRET, id); }
+        catch { throw new Error('无法保存 Bot ID，请检查部署的密钥存储'); }
+        this.userId = id;
+        this.declarations = new GeneralsWorld(this.cfg, id, this.timezone);
+      }
+      if (!this.cfg.enabled) return;
+      try { await setup.restart(); }
+      catch { throw new Error('设置已保存，World 重启失败。请检查状态后重试'); }
+    } finally { this.updatingSetup = false; }
   }
 
   onOperatorPausedChanged(paused: boolean): void {
@@ -86,6 +134,7 @@ export class GeneralsWorldProxy implements World {
     this.host = host;
     this.stopping = false;
     this.engineError = null;
+    if (this.setup) this.userId = this.setup.secret(GENERALS_SECRET);
     const child = fork(CHILD_ENTRY, [], { execArgv: childExecArgv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     this.child = child;
     this.declCache = { lamps: [{ label: '引擎', state: 'loading', hint: '启动中' }] };

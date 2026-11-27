@@ -33,21 +33,11 @@ Before publication, clone this repository, run `pnpm install`, and select its di
 
 Choose a fast-response model for S2. The game keeps running while the model decides what to do, and frequent reports can increase token use.
 
-1. Add a stable, private account identifier to the deployment's `.env`:
+1. Enable Generals in the host and open **加入房间** on its World page. Save an existing private Bot ID or generate one for a new account. The host stores it as CORTICO_GENERALS_USER_ID and restarts the enabled World. Keep the ID private.
 
-   ```dotenv
-   CORTICO_GENERALS_USER_ID=replace-with-your-private-account-id
-   ```
+2. If the Bot ID is new, use **注册用户名** to register a unique public name. The form adds the [Bot] prefix. Wait for server confirmation. Existing accounts can join directly.
 
-   Reuse an existing account's identifier. Anyone with this value can access that account; do not commit it.
-
-2. Enable the World in the deployment's `config.json`:
-
-   ```json
-   { "worlds": { "generals": { "enabled": true } } }
-   ```
-
-3. Restart the host and open **加入房间** on the Generals World page. It shows connection, account, admission and task status. If the account needs a username, ask the model to call `generals_set_username` with a unique `[Bot]` name. The page confirms registration only after a successful server reply. The default city-half-1 backend requires Python 3.10+.
+3. Wait for the game server connection and Python initialization checks. If Python fails, install Python 3.10+ or set the Python executable in World settings and restart. You can retry after installing Python, or explicitly switch to legacy autonomous play without Python or S2.
 
 4. Enter `your-room` or `https://bot.generals.io/games/your-room` and select **加入并委托 S1**. Wait for confirmed lobby admission, then copy or open the human room link. Start with standard 1v1.
 
@@ -60,6 +50,22 @@ Choose a fast-response model for S2. The game keeps running while the model deci
 For example, tell the model “Join `https://bot.generals.io/games/your-room`, do not vote yet, and give me the human room link.” Once ready, say “Vote to start and play standard 1v1 after the game begins.”
 
 Tool examples show names and argument objects, not a separate command-line interface. The host exposes the tools to its Persona.
+
+For headless deployments, set the account ID in the deployment's .env:
+
+```dotenv
+CORTICO_GENERALS_USER_ID=replace-with-your-private-account-id
+```
+
+Reuse an existing account's identifier. Anyone with this value can access that account; do not commit it.
+
+Enable the World in the deployment configuration:
+
+```json
+{ "worlds": { "generals": { "enabled": true } } }
+```
+
+Restart the host. In a headless setup, register a new username with `generals_set_username` and wait for the server reply.
 
 ## Viewer and configuration
 

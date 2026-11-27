@@ -1,5 +1,5 @@
 import { parseRoom, roomUrl } from './rooms.ts';
-import type { GeneralsOnboardingState } from './onboarding.ts';
+import type { GeneralsBackendCheck, GeneralsOnboardingState } from './onboarding.ts';
 import { strategyToolDescriptions } from './strategy-tools.ts';
 import { hasAllies } from './teams.ts';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +83,7 @@ export class GeneralsWorld implements World {
   private usernameConfirmed: string | null = null;
   private usernameRegistration: 'unknown' | 'requested' | 'confirmed' | 'rejected' = 'unknown';
   private votePending = false;
+  private backendCheck: GeneralsBackendCheck;
   private revision = 0;
   private lastSnapshotAtMs = -Infinity;
   private readonly executor: MoveExecutor;
@@ -132,6 +133,7 @@ export class GeneralsWorld implements World {
       if (typeof this.cfg.agent[key] !== 'boolean') throw new Error(`Invalid agent configuration: ${key}`);
     }
     this.cityHalf = this.cfg.agent.backend === 'city-half-1' ? new CityHalfAgent(this.cfg.agent) : null;
+    this.backendCheck = this.cityHalf ? 'unchecked' : 'not-required';
   }
 
   envPromptVars(): Record<string, string> { return {}; }
@@ -175,9 +177,14 @@ export class GeneralsWorld implements World {
       else execution = decision.kind === 'move' ? '正在执行任务' : '任务等待中';
     } else if (this.phase === 'won' || this.phase === 'lost') execution = '本局结束';
     let nextStep = '输入房间名或房间链接，加入并委托 S1。首局可使用标准 1v1。';
+    const backendReady = this.backendCheck === 'ready' || this.backendCheck === 'not-required';
     if (!this.userId) nextStep = `在部署 .env 配置 ${GENERALS_SECRET} 后重启 World。`;
     else if (!this.host || !this.client.connected) nextStep = '启动或重启 World，确认连接状态。';
-    else if (this.usernameRegistration === 'rejected' && !this.room) nextStep = '查看用户名注册错误，确认账号用户名后再入房。';
+    else if (!backendReady && this.phase !== 'playing') nextStep = this.backendCheck === 'failed'
+      ? '安装 Python 3.10+ 或检查 World 配置中的 Python 可执行文件，然后重新检查。'
+      : '正在检查默认对局后端。';
+    else if (this.usernameRegistration === 'requested') nextStep = '等待服务器确认用户名。';
+    else if (this.usernameRegistration === 'rejected' && !this.room) nextStep = '注册被拒绝。新账号请换一个用户名，已有账号可尝试直接入房。';
     else if (this.phase === 'join-requested') nextStep = '等待服务器确认进入大厅。';
     else if (this.phase === 'lobby') nextStep = voted ? '开始票已由大厅确认，等待对局开始。'
       : this.votePending ? '开始票已发送，等待大厅确认。' : '打开房间链接，真人入房后再投开始票。';
@@ -186,6 +193,7 @@ export class GeneralsWorld implements World {
       : this.cityHalf && intent.status === 'blocked' ? `任务受阻（${intent.reason ?? '原因待确认'}），请让 S2 按最新摘要调整任务。`
       : this.cityHalf ? '通过控制台让模型读取战略摘要并下达有效任务。' : 'S1 正在独立对局。';
     else if (this.phase === 'won' || this.phase === 'lost') nextStep = '通过 generals_leave 退出本局，再加入并委托下一局。';
+    else if (this.usernameRegistration === 'unknown') nextStep = '新账号请先注册用户名，已有账号可直接入房。';
     const error = this.agentError ?? (this.lastError ? `${this.lastError.event}: ${JSON.stringify(this.lastError.args)}` : this.connectionError);
     return {
       phase: this.phase, phaseLabel: phases[this.phase] ?? this.phase,
@@ -200,22 +208,54 @@ export class GeneralsWorld implements World {
       room: this.room, roomUrl: this.room ? roomUrl(this.cfg.serverUrl, this.room) : null,
       viewerUrl: this.viewer.running ? this.viewer.viewerUrl : null,
       roomPlaceholder: roomUrl(this.cfg.serverUrl, 'your-room'),
-      canJoin: Boolean(this.host && this.userId && this.client.connected && !this.room && !this.operatorPaused),
-      canVote: this.phase === 'lobby' && this.client.connected && !this.operatorPaused && !this.votePending && !voted,
+      backendCheck: this.backendCheck,
+      canSetUsername: Boolean(this.host && this.userId && this.client.connected && !this.room
+        && (this.usernameRegistration === 'unknown' || this.usernameRegistration === 'rejected')),
+      canJoin: Boolean(this.host && this.userId && this.client.connected && !this.room && !this.operatorPaused && backendReady
+        && this.usernameRegistration !== 'requested'),
+      canVote: this.phase === 'lobby' && this.client.connected && !this.operatorPaused && !this.votePending && !voted && backendReady,
     };
   }
 
   private async invokePanel(panel: string, method: string, args: unknown[]): Promise<GeneralsOnboardingState> {
     if (panel !== 'room') throw new Error('Unknown Generals panel');
-    if (method === 'status') return this.onboardingStatus();
-    if (method !== 'join' && method !== 'vote') throw new Error('Unknown room operation');
-    if (method === 'vote' && !this.onboardingStatus().canVote) throw new Error('等待大厅确认入房后再投开始票');
-    const name = method === 'join' ? 'generals_start_agent' : 'generals_set_force_start';
-    const value = method === 'join' ? { room: args[0], forceStart: false } : { enabled: true };
+    if (method === 'status' || method === 'retry_backend') {
+      if (this.host && this.client.connected && (this.backendCheck === 'unchecked'
+        || (method === 'retry_backend' && this.backendCheck === 'failed'))) this.checkBackend();
+      return this.onboardingStatus();
+    }
+    const status = this.onboardingStatus();
+    let name: string;
+    let value: Record<string, unknown>;
+    if (method === 'register_username') {
+      if (!status.canSetUsername) throw new Error('当前无法注册用户名');
+      const input = typeof args[0] === 'string' ? args[0].trim() : '';
+      const suffix = input.replace(/^\[Bot\]\s*/, '');
+      if (!suffix || /[\u0000-\u001f\u007f]/.test(suffix)) throw new Error('请输入有效的公开用户名');
+      name = 'generals_set_username';
+      value = { username: '[Bot] ' + suffix };
+    } else if (method === 'join') {
+      if (!status.canJoin) throw new Error(status.nextStep);
+      name = 'generals_start_agent';
+      value = { room: args[0], forceStart: false };
+    } else if (method === 'vote') {
+      if (status.backendCheck !== 'not-required' && status.backendCheck !== 'ready') throw new Error(status.nextStep);
+      if (!status.canVote) throw new Error('等待大厅确认入房后再投开始票');
+      name = 'generals_set_force_start';
+      value = { enabled: true };
+    } else throw new Error('Unknown room operation');
     const tool = this.tools().find(candidate => candidate.name === name)!;
     const outcome = await tool.handler(value, { role: 'operator', log: this.host?.log ?? nullLogger() });
     if (typeof outcome !== 'string' && outcome.failed) throw new Error(outcome.text);
     return this.onboardingStatus();
+  }
+
+  private checkBackend(): void {
+    this.backendCheck = 'checking';
+    void this.cityHalf!.checkReady().then(
+      () => { this.backendCheck = 'ready'; },
+      () => { this.backendCheck = 'failed'; },
+    );
   }
 
   async start(host: WorldHost): Promise<void> {
@@ -513,6 +553,12 @@ export class GeneralsWorld implements World {
     } else if (name === 'queue_update') {
       if (this.room) {
         this.lobby = this.object(args[0]);
+        const seat = this.lobby.lobbyIndex;
+        const username = typeof seat === 'number' && Array.isArray(this.lobby.usernames) ? this.lobby.usernames[seat] : null;
+        if (typeof username === 'string' && username) {
+          this.usernameConfirmed = username;
+          this.usernameRegistration = 'confirmed';
+        }
         this.votePending = false;
         if (this.phase === 'join-requested') this.phase = 'lobby';
         this.voteForAgent();

@@ -11,7 +11,7 @@ const defaults = (): GeneralsConfigSection => ({
 export const GENERALS: WorldDefinition<GeneralsConfigSection> = {
   id: 'generals', label: 'Generals',
   defaults,
-  create: (ctx) => new GeneralsWorldProxy(ctx.cfg, ctx.secret(GENERALS_SECRET), ctx.timezone),
+  create: (ctx) => new GeneralsWorldProxy(ctx.cfg, ctx.secret(GENERALS_SECRET), ctx.timezone, ctx),
   describe: {
     tools: describeTools(new GeneralsWorld(defaults(), '', 'UTC').tools(), {}),
     events: [

@@ -33,21 +33,11 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 建议使用响应快的模型担任 S2。等待模型下达任务时，对局仍在继续。频繁上报战况会增加模型用量。
 
-1. 在部署的 `.env` 中填写稳定、私有的账号标识：
+1. 在宿主启用 Generals，打开 World 页的「加入房间」。保存已有账号的私有 Bot ID，或为新账号生成一个。宿主将它保存为 CORTICO_GENERALS_USER_ID，并重启已启用的 World。不要向他人分享 Bot ID。
 
-   ```dotenv
-   CORTICO_GENERALS_USER_ID=replace-with-your-private-account-id
-   ```
+2. 新账号使用「注册用户名」提交唯一的公开名称。页面会补上 [Bot] 前缀，并显示服务器回执。已有用户名的账号可直接入房。
 
-   已有账号沿用原标识。持有此值即可访问账号，不要提交到 GitHub。
-
-2. 在部署的 `config.json` 启用 World：
-
-   ```json
-   { "worlds": { "generals": { "enabled": true } } }
-   ```
-
-3. 重启宿主，打开 Generals World 页的“加入房间”。页面显示连接、账号、入房和任务执行状态。账号尚无用户名时，让模型调用 `generals_set_username` 注册一次唯一的 `[Bot]` 开头名称；收到成功回执后才显示确认。默认 city-half-1 需要 Python 3.10+。
+3. 等待服务器连接及 Python 启动检查。检查失败时可安装 Python 3.10+ 后重试，或在 World 配置中修正 Python 可执行文件并重启。也可以主动切换到 legacy 自主模式，无需 Python 或 S2。
 
 4. 在“房间名或房间链接”输入 `your-room` 或 `https://bot.generals.io/games/your-room`，点击“加入并委托 S1”。等待“已入房”后，复制或打开真人加入链接。首局可用标准 1v1。
 
@@ -60,6 +50,22 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 可以直接向模型说“加入 `https://bot.generals.io/games/your-room`，先别投开始票，把真人加入链接给我”；就绪后再说“投开始票，开局后按标准 1v1 对弈”。
 
 上面的示例是工具名及参数对象，宿主向 Persona 提供这些工具，没有单独的游戏命令行。
+
+无界面部署可在部署的 .env 中填写账号标识：
+
+```dotenv
+CORTICO_GENERALS_USER_ID=replace-with-your-private-account-id
+```
+
+已有账号沿用原标识。持有此值即可访问账号，不要提交到 GitHub。
+
+在部署配置中启用 World：
+
+```json
+{ "worlds": { "generals": { "enabled": true } } }
+```
+
+重启宿主。无界面部署通过 `generals_set_username` 注册新账号的用户名，并等待服务器回执。
 
 ## 观战与配置
 

@@ -12,6 +12,7 @@ const TASKS: Record<string, AgentTaskKind> = { wait: 'wait', expand: 'expand', c
 /** Owns one Python policy instance per game/control epoch. No game sockets or model calls. */
 export class CityHalfAgent {
   private channel: PythonChannel | null = null;
+  private preflight: PythonChannel | null = null;
   private session: string | null = null;
   private readonly closing = new Set<Promise<void>>();
 
@@ -26,7 +27,22 @@ export class CityHalfAgent {
     void closed.finally(() => this.closing.delete(closed));
   }
 
-  async close(): Promise<void> { this.reset(); await Promise.all(this.closing); }
+  async close(): Promise<void> {
+    this.reset();
+    await Promise.all([...this.closing, this.preflight?.close()]);
+  }
+
+  async checkReady(): Promise<void> {
+    const channel = new PythonChannel(this.options.pythonExecutable, SCRIPT, Math.min(this.options.pythonTimeoutMs, 5000));
+    this.preflight = channel;
+    try {
+      const reply = await channel.request({ kind: 'init', width: 3, height: 1, playerIndex: 0, playerCount: 2 });
+      if (reply.ready !== true || reply.implementation !== CITY_HALF_IMPLEMENTATION) throw new Error('Unexpected city-half-1 implementation');
+    } finally {
+      await channel.close();
+      this.preflight = null;
+    }
+  }
 
   async decide(observation: AgentObservation, strategy: StrategyIntentState): Promise<{ decision: AgentDecision; feedback: StrategyFeedback | null }> {
     const playerCount = Math.max(observation.generals.length, observation.playerIndex + 1,

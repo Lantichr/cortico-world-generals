@@ -110,8 +110,9 @@ async function smoke(definition: WorldDefinition<GeneralsConfigSection>, backend
     };
     const declaration = () => running.webUi?.('en');
     await world.start(host);
-    const onboarding = await declaration()!.invoke!('room', 'status', []) as { canJoin: boolean; roomUrl: string | null };
-    assert.equal(onboarding.canJoin, true);
+    const readOnboarding = async () => await declaration()!.invoke!('room', 'status', []) as { canJoin: boolean; roomUrl: string | null };
+    await until(async () => (await readOnboarding()).canJoin);
+    const onboarding = await readOnboarding();
     assert.equal(onboarding.roomUrl, null);
     await until(() => Boolean(declaration()?.links?.length));
     const viewerUrl = declaration()!.links![0].href;

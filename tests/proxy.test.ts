@@ -1,16 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { JsonlEventStore } from 'cortico/core/event-store.ts';
-import type { DeferredEventSpec, ToolCallContext, WorldHost } from 'cortico/core/types.ts';
+import type { CoreConfig, DeferredEventSpec, ToolCallContext, WorldHost } from 'cortico/core/types.ts';
 import { nullLogger } from 'cortico/core/util.ts';
-import { GENERALS_DEFAULTS } from '../src/config.ts';
+import { CORE_DEFAULTS } from 'cortico/core/config.ts';
+import { WorldAssembly, type WorldDefinition } from 'cortico/world.ts';
+import { GENERALS_DEFAULTS, GENERALS_SECRET } from '../src/config.ts';
+import { GENERALS } from '../src/definition.ts';
+import type { GeneralsOnboardingState } from '../src/onboarding.ts';
 import { GeneralsWorldProxy } from '../src/proxy.ts';
 import { GeneralsWorld } from '../src/world.ts';
 
@@ -73,12 +77,97 @@ async function fixture(options: { handshake?: boolean; initialPaused?: boolean; 
     await waitFor(() => events().some((event) => event.type === 'generals.start'));
   };
   if (options.start !== false) await proxy.start(host);
-  return { proxy, host, store, deferred, cfg, packets, peers, call, send, events, child, update, game };
+  return { proxy, host, store, deferred, cfg, dir, packets, peers, call, send, events, child, update, game };
 }
 
-afterEach(async () => { for (const stop of cleanup.splice(0).reverse()) await stop(); });
+afterEach(async () => {
+  try { for (const stop of cleanup.splice(0).reverse()) await stop(); }
+  finally { vi.unstubAllEnvs(); }
+});
+
+async function assembled(pythonExecutable = GENERALS_DEFAULTS.agent.pythonExecutable, enabled = true) {
+  const fixtureWorld = await fixture({ start: false });
+  vi.stubEnv(GENERALS_SECRET, undefined);
+  const { cfg, dir, host } = fixtureWorld;
+  const config = { ...CORE_DEFAULTS, worlds: { generals: { ...cfg, enabled,
+    agent: { ...GENERALS_DEFAULTS.agent, pythonExecutable } } } } as CoreConfig;
+  const assembly = new WorldAssembly({ config, rootDir: dir, dataDir: dir, memoryDir: dir,
+    secret: name => process.env[name] ?? '' }, [GENERALS as unknown as WorldDefinition], ['generals']);
+  const current = () => assembly.slots[0].instance;
+  assembly.bind({
+    mount: async world => { await world.start(host); assembly.mounted.push(world); },
+    unmount: async id => {
+      const index = assembly.mounted.findIndex(world => world.id === id);
+      if (index >= 0) await assembly.mounted.splice(index, 1)[0].stop();
+    },
+  });
+  cleanup.push(() => current().stop());
+  if (enabled) await current().start(host);
+  const panel = (method: string, args: unknown[] = []) => current().webUi!().invoke!('room', method, args);
+  const status = () => panel('status') as Promise<GeneralsOnboardingState>;
+  const eventsSent = () => fixtureWorld.packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2)));
+  return { ...fixtureWorld, assembly, panel, status, eventsSent };
+}
 
 describe('GeneralsWorldProxy with a real engine and local protocol server', () => {
+  it('creates a private ID through the host and registers a public name before joining', async () => {
+    const f = await assembled();
+    expect(await f.status()).toMatchObject({ canSaveAccount: true, canJoin: false });
+    expect(f.peers).toHaveLength(0);
+    await expect(f.panel('save_account', ['bad\nvalue'])).rejects.toThrow('Bot ID');
+    await f.panel('create_account');
+    const id = process.env[GENERALS_SECRET]!;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(readFileSync(join(f.dir, '.env'), 'utf8')).toContain(GENERALS_SECRET + '=' + id);
+    await expect(f.panel('save_account', ['another-id'])).rejects.toThrow('已配置');
+    await f.panel('register_username', ['New Player']);
+    expect(await f.status()).toMatchObject({ canSaveAccount: false, canSetUsername: false, canJoin: false });
+    await waitFor(() => f.eventsSent().some(p => p[0] === 'set_username'));
+    expect(f.eventsSent()).toContainEqual(['set_username', id, '[Bot] New Player']);
+    f.send('error_set_username', '');
+    await waitFor(async () => (await f.status()).canJoin);
+    expect(await f.status()).toMatchObject({ account: '用户名注册已确认', backendCheck: 'ready', modelName: 'fixture' });
+    expect(JSON.stringify(await f.status())).not.toContain(id);
+    await f.panel('join', ['new-player']);
+    await expect(f.panel('vote')).rejects.toThrow('大厅确认');
+    f.send('queue_update', { isForcing: false });
+    await waitFor(async () => (await f.status()).canVote);
+    await f.panel('vote');
+    await waitFor(() => f.eventsSent().some(p => p[0] === 'set_force_start'));
+  });
+
+  it('saves an existing ID while disabled and activates without asking for it again', async () => {
+    const f = await assembled(GENERALS_DEFAULTS.agent.pythonExecutable, false);
+    await f.panel('save_account', ['saved-fixture-id']);
+    expect(f.peers).toHaveLength(0);
+    expect((await f.status()).canSaveAccount).toBe(false);
+    await f.assembly.activate('generals');
+    await waitFor(async () => (await f.status()).canJoin);
+    await f.panel('join', ['existing-player']);
+    await waitFor(() => f.eventsSent().some(p => p[0] === 'join_private'));
+    expect(f.eventsSent()).toContainEqual(['join_private', 'existing-player', 'saved-fixture-id']);
+  });
+
+  it('checks a broken Python backend before joining and starts legacy only when selected', async () => {
+    const f = await assembled('missing-python-executable-fixture');
+    await f.panel('save_account', ['saved-fixture-id']);
+    await waitFor(async () => (await f.status()).backendCheck === 'failed');
+    expect(await f.status()).toMatchObject({ canJoin: false, canVote: false, canUseLegacy: true });
+    await expect(f.panel('join', ['broken-python'])).rejects.toThrow('Python');
+    await expect(f.panel('vote')).rejects.toThrow('Python');
+    expect(f.eventsSent()).toEqual([]);
+    await f.panel('retry_backend');
+    await waitFor(async () => (await f.status()).backendCheck === 'failed');
+    await f.panel('use_legacy');
+    expect(await f.status()).toMatchObject({ backendCheck: 'not-required', canJoin: true, canUseLegacy: false });
+    expect(JSON.parse(readFileSync(join(f.dir, 'config.json'), 'utf8')).worlds.generals.agent.backend).toBe('legacy');
+    await f.panel('join', ['legacy-room']);
+    f.send('queue_update', { isForcing: false });
+    await waitFor(async () => (await f.status()).canVote);
+    await f.panel('vote');
+    await waitFor(() => f.eventsSent().some(p => p[0] === 'set_force_start'));
+  });
+
   it('forwards room-panel admission and vote operations through the engine and clears links after disconnect', async () => {
     const f = await fixture();
     const panel = (method: string, args: unknown[] = []) => f.proxy.webUi().invoke!('room', method, args) as Promise<any>;
