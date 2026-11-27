@@ -28,11 +28,14 @@
     "kind": "world",
     "api": 6,
     "displayName": "Generals",
+    "icon": "assets/icon.webp",
+    "tags": ["game", "high-cost", "internet"],
     "describe": "describe.json",
     "webUiClient": "src/webui/client.js",
     "webUiStyle": "src/webui/style.css"
   },
   "files": [
+    "assets/icon.webp",
     "src",
     "docs",
     "examples",

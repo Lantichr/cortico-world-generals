@@ -228,6 +228,9 @@ try {
   assert.ok(parsed.ok, parsed.ok ? undefined : parsed.reasons.join('\n'));
   assert.deepEqual(parsed.warnings, []);
   assert.equal(parsed.manifest.kind, 'world');
+  const icon = parsed.manifest.icon;
+  assert.ok(icon && files.has(icon), 'The market icon must be included in the npm tarball');
+  assert.ok(readFileSync(join(packedRoot, icon)).length <= 512 * 1024, 'The market icon must fit the 512 KB limit');
   registerFrameworkResolver();
   const definition = (await import(pathToFileURL(join(packedRoot, 'src/index.ts')).href)).default as WorldDefinition<GeneralsConfigSection>;
   assert.equal(definition.id, 'generals');

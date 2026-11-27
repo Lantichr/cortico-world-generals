@@ -31,6 +31,8 @@ Before publication, clone this repository, run `pnpm install`, and select its di
 
 ## First game
 
+Choose a fast-response model for S2. The game keeps running while the model decides what to do, and frequent reports can increase token use.
+
 1. Add a stable, private account identifier to the deployment's `.env`:
 
    ```dotenv

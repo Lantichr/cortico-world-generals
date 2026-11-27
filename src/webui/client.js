@@ -18,6 +18,8 @@ async function mount(ctx) {
   }
   const nextStep = doc.createElement('p');
   nextStep.setAttribute('role', 'status');
+  const modelHint = doc.createElement('p');
+  modelHint.textContent = '用模型指挥时，建议选择响应快的模型。等待模型下达任务时，对局仍在继续。';
   const error = doc.createElement('p');
   error.className = 'generals-room-error';
   error.setAttribute('role', 'alert');
@@ -52,7 +54,7 @@ async function mount(ctx) {
     link.hidden = true;
   }
   actions.append(vote, copy, roomLink, viewerLink);
-  container.append(states, nextStep, form, actions, error);
+  container.append(states, nextStep, form, modelHint, actions, error);
   ctx.root.append(container);
   /** @type {GeneralsOnboardingState | null} */
   let state = null;

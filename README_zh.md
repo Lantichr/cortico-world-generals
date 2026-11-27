@@ -31,6 +31,8 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 ## 第一局
 
+建议使用响应快的模型担任 S2。等待模型下达任务时，对局仍在继续。频繁上报战况会增加模型用量。
+
 1. 在部署的 `.env` 中填写稳定、私有的账号标识：
 
    ```dotenv
