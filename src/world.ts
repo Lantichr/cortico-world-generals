@@ -129,7 +129,7 @@ export class GeneralsWorld implements World {
     if (!['legacy', 'city-half-1'].includes(this.cfg.agent.backend)) throw new Error('Unsupported S1 backend');
     if (!this.cfg.agent.pythonExecutable.trim() || !Number.isSafeInteger(this.cfg.agent.pythonTimeoutMs)
       || this.cfg.agent.pythonTimeoutMs < 100 || this.cfg.agent.pythonTimeoutMs > 60_000) throw new Error('Invalid Python backend configuration');
-    for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport', 'autonomousWithoutTask'] as const) {
       if (typeof this.cfg.agent[key] !== 'boolean') throw new Error(`Invalid agent configuration: ${key}`);
     }
     this.cityHalf = this.cfg.agent.backend === 'city-half-1' ? new CityHalfAgent(this.cfg.agent) : null;
@@ -169,8 +169,8 @@ export class GeneralsWorld implements World {
     else if (this.control === 'autonomous' && this.operatorPaused) execution = 'S1 已暂停';
     else if (this.phase === 'playing' && this.control === 'autonomous') {
       if (!this.cityHalf) execution = 'S1 自主对局';
-      else if (intent.status === 'completed') execution = '任务已完成，等待 S2';
-      else if (!intent.active || ['expired', 'invalidated', 'cancelled'].includes(intent.status)) execution = '等待 S2 下达任务';
+      else if (intent.status === 'completed') execution = this.cfg.agent.autonomousWithoutTask ? '任务已完成，S1 自主接管' : '任务已完成，等待 S2';
+      else if (!intent.active || ['expired', 'invalidated', 'cancelled'].includes(intent.status)) execution = this.cfg.agent.autonomousWithoutTask ? 'S1 自主对局，等待 S2 接管' : '等待 S2 下达任务';
       else if (intent.status === 'preempted') execution = '紧急抢占任务';
       else if (intent.status === 'blocked') execution = '任务受阻';
       else if (!decision || decision.observedTurn !== this.state?.turn) execution = '等待 S1 决策';
@@ -315,8 +315,9 @@ export class GeneralsWorld implements World {
   }
 
   tools(): ToolDef[] {
-    const taskOnly = this.cfg.agent.backend === 'city-half-1';
-    const descriptions = strategyToolDescriptions(taskOnly);
+    const cityHalf = this.cfg.agent.backend === 'city-half-1';
+    const taskOnly = cityHalf && !this.cfg.agent.autonomousWithoutTask;
+    const descriptions = strategyToolDescriptions(cityHalf, this.cfg.agent.autonomousWithoutTask);
     const movesProperty = {
       type: 'array', minItems: 1, items: GENERALS_MOVE_SCHEMA,
       description: '按执行顺序给出 {from,to,half}。例如 moves:[{from:{x:0,y:0},to:{x:1,y:0}},{from:{x:1,y:0},to:{x:1,y:1},half:true}]。每步必须共边；from 和 to 内只放 x、y。',
@@ -382,7 +383,7 @@ export class GeneralsWorld implements World {
         const state = this.activeMap();
         return { ...planGather(state, parseGatherOptions(state, args)), moveProgress: this.moveProgress() };
       }),
-      tool('start_agent', (taskOnly ? 'Delegate one supported game to task-only S1. It waits without an unfinished valid intent, including after completion, clearing or expiry. ' : '') + 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. Legacy chooses goals and plays without model replies; city-half-1 only executes S2 tasks and permitted emergency preemptions. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
+      tool('start_agent', (taskOnly ? 'S1 waits without an unfinished valid intent. ' : 'S1 can play autonomously without an unfinished intent. ') + 'Delegate one supported standard, City-State, Leapfrog-only or Defection-only 1v1 or free-for-all game to the autonomous S1 agent. The extra modes apply only to backend city-half-1; legacy remains standard/City-State. Lookout/Observatory, Swamp and Desert are accepted only without a modifier; modifier combinations are rejected. Desert is passable and does not receive the 50-tick land growth. Joins the supplied room when currently unseated; forceStart explicitly requests a start vote after lobby admission. Existing move queues receive a clear request before autonomous control. Manual movement is blocked until stop_agent. Does not register usernames or start another game after a result.', ['act'], {
         room: { type: 'string', minLength: 1, description: '房间名或当前服务器的完整 /games/<room> 链接；当前无房间时必填，有房间时只可填当前房间。' },
         forceStart: { type: 'boolean', default: false, description: 'true 表示入房确认后自动投本局开始票；省略时不投。' },
       }, [], (args) => this.startAgent(args)),
@@ -399,7 +400,7 @@ export class GeneralsWorld implements World {
       }),
       tool('agent_status', descriptions.agentStatus, ['read'], {}, [], () => this.agentStatus()),
       tool('strategy_brief', descriptions.strategyBrief, ['read'], {}, [], () => this.strategyBrief()),
-      tool('set_intent', descriptions.setIntent, ['act'], strategyIntentProperties(!taskOnly),
+      tool('set_intent', descriptions.setIntent, ['act'], strategyIntentProperties(!cityHalf, this.cfg.agent.autonomousWithoutTask),
         ['gameId', 'controlEpoch', 'revision', 'basedOnTurn', 'expiresTurn', 'goal', 'constraints'], (args) => {
           const observation = this.intentObservation();
           if (this.operatorPaused) throw new Error('Operator paused strategy changes');
@@ -407,7 +408,7 @@ export class GeneralsWorld implements World {
           finally { this.reportAgent(true); }
           return this.strategyBrief();
         }),
-      tool('clear_intent', (taskOnly ? 'S1 waits for a new valid task after clearing. ' : '') + 'Remove the strategic goal and its hard constraints; legacy continues autonomous play. Requires the current gameId/controlEpoch and a revision strictly greater than intent.lastRevision, so a delayed clear cannot remove a newer plan. Does not stop S1 or clear server moves.', ['act'], STRATEGY_ANCHOR_PROPERTIES,
+      tool('clear_intent', 'Remove the strategic goal and its hard constraints. ' + (taskOnly ? 'S1 waits for a new valid task. ' : 'S1 resumes autonomous play. ') + 'Requires the current gameId/controlEpoch and a revision strictly greater than intent.lastRevision, so a delayed clear cannot remove a newer plan. Does not stop S1 or clear server moves.', ['act'], STRATEGY_ANCHOR_PROPERTIES,
         ['gameId', 'controlEpoch', 'revision'], (args) => {
           const observation = this.intentObservation();
           try { this.intents.clear(args, observation); }
@@ -892,7 +893,7 @@ export class GeneralsWorld implements World {
       operatorPaused: this.operatorPaused, operatorPauseLinked: this.operatorPauseLinked,
       phase: this.phase, observedTurn: this.state?.turn ?? null,
       backend: this.cfg.agent.backend, method: this.cityHalf ? 'harris_city_half' : 'bounded_rule_search',
-      ...(this.cityHalf ? { taskExecution: {
+      ...(this.cityHalf ? { autonomousWithoutTask: this.cfg.agent.autonomousWithoutTask!, taskExecution: {
         allowTaskReinforcement: this.cfg.agent.allowTaskReinforcement!,
         persistTaskTransport: this.cfg.agent.persistTaskTransport!,
       } } : {}),

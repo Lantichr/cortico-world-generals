@@ -43,7 +43,7 @@ Choose a fast-response model for S2. The game keeps running while the model deci
 
 5. Once the human has joined, select **投开始票**. The page distinguishes a sent vote from server confirmation. Alternatively, ask the model to call `generals_start_agent({"room":"your-room","forceStart":false})`, then `generals_set_force_start({"enabled":true})` when ready. Both join tools accept full room links for the configured server. A link for another site is rejected with the expected server address.
 
-6. Once playing, ask the model to read `generals_strategy_brief` and submit goals with `generals_set_intent`. The default city-half-1 backend waits without a valid task and after completion or expiry. The page shows waiting, execution, blocked tasks and errors. See [the control contract](docs/contracts.md#control-and-strategic-intents) for task submission and replacement.
+6. Once playing, ask the model to read `generals_strategy_brief` and submit goals with `generals_set_intent`. The default city-half-1 backend waits without an unfinished task. Enable `agent.autonomousWithoutTask` in the World settings and restart to let S1 take over during that time. Blocked tasks continue to retry. See [the control contract](docs/contracts.md#control-and-strategic-intents) for task submission and replacement.
 
 7. Open **对局画面** to watch. Use `generals_stop_agent` to stop S1. After a result, call `generals_leave`, join the next room and delegate again. For explicit manual play, use `generals_join_private`, then read the map and issue movement tools after game start.
 

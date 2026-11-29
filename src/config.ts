@@ -16,6 +16,7 @@ export interface GeneralsConfigSection {
     maxSearchNodes: number;
     allowTaskReinforcement?: boolean;
     persistTaskTransport?: boolean;
+    autonomousWithoutTask?: boolean;
     reportIntervalMs: number;
     minReportIntervalMs?: number;
   };
@@ -30,7 +31,7 @@ export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   viewer: { enabled: true, port: 0 },
   evaluation: { ...GENERALS_EVALUATION_DEFAULTS },
   agent: { backend: 'city-half-1', pythonExecutable: 'python', pythonTimeoutMs: 5000,
-    decisionBudgetMs: 50, maxSearchNodes: 4000, allowTaskReinforcement: true, persistTaskTransport: true,
+    decisionBudgetMs: 50, maxSearchNodes: 4000, allowTaskReinforcement: true, persistTaskTransport: true, autonomousWithoutTask: false,
     reportIntervalMs: 10_000, minReportIntervalMs: 0 },
 };
 
@@ -85,6 +86,10 @@ export const GENERALS_CONFIG_GROUP: ConfigGroup = {
       'worlds.generals.agent.persistTaskTransport': {
         type: 'boolean', title: '保持补兵运输至送达', 'x-hot': false,
         description: '仅 city-half-1；优先续行已开始的任务内补兵路线，仍可被紧急抢占或事实变化中断。关闭后每帧重新判断进攻或补兵；不控制明确集结/防守任务。重启 World 生效。',
+      },
+      'worlds.generals.agent.autonomousWithoutTask': {
+        type: 'boolean', title: '无有效任务时由 S1 自主对局', 'x-hot': false,
+        description: '仅 city-half-1。开启后，无任务或任务完成、清除、失效时由 S1 自主行动。受阻任务继续重试。重启 World 生效。',
       },
       'worlds.generals.agent.reportIntervalMs': {
         type: 'integer', title: 'S2 战略报告间隔（毫秒）', minimum: 1000, maximum: 300_000, 'x-hot': false,

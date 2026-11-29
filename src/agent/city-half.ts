@@ -59,6 +59,7 @@ export class CityHalfAgent {
         taskExecution: {
           allowTaskReinforcement: this.options.allowTaskReinforcement ?? true,
           persistTaskTransport: this.options.persistTaskTransport ?? true,
+          autonomousWithoutTask: this.options.autonomousWithoutTask ?? false,
         },
         swamps: observation.swamps ?? [], deserts: observation.deserts ?? [],
         modifiers: observation.modifiers ?? [] });
@@ -93,7 +94,7 @@ export function decodeCityHalfReply(reply: Record<string, unknown>, observation:
     if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) >= observation.tiles.length) throw new Error('Invalid city-half-1 tile');
     return value as number;
   };
-  const kind = TASKS[String(task.kind)];
+  const kind = task.kind === 'wait' && diagnostics.mode === 'native_auto' ? 'auto' : TASKS[String(task.kind)];
   if (!kind || typeof task.phase !== 'string' || typeof diagnostics.mode !== 'string'
     || !Array.isArray(task.allocatedTiles) || typeof reply.computeMs !== 'number' || !Number.isFinite(reply.computeMs) || reply.computeMs < 0) {
     throw new Error('Invalid city-half-1 task or timing');

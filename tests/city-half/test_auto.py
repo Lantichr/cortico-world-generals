@@ -95,5 +95,43 @@ class TaskOnlyTest(unittest.TestCase):
         self.assertEqual(out['task']['kind'], 'expand')
 
 
+class AutonomousWithoutTaskTest(unittest.TestCase):
+    def test_idle_and_expired_intent_use_harris(self):
+        h = Harness(board(), task_execution={"autonomousWithoutTask": True})
+        h.prime()
+        idle = h.step()
+        self.assertIsNotNone(idle['move'])
+        self.assertEqual(idle['diagnostics']['mode'], 'native_auto')
+        self.assertIsNone(idle['strategyFeedback'])
+        h.sim.advance()
+        out = h.step(state(intent(goal('expand'), expires=h.sim.turn)))
+        self.assertIsNotNone(out['move'])
+        self.assertEqual(out['diagnostics']['mode'], 'native_auto')
+
+    def test_completed_task_keeps_its_constraints(self):
+        h = Harness(board(), task_execution={"autonomousWithoutTask": True})
+        h.prime()
+        active = intent(goal('scout', (4, 4)), constraints={
+            'avoidTiles': [{'x':4, 'y':4}],
+            'reserves': [{'tile': {'x':0, 'y':0}, 'armies':100}],
+        })
+        out = h.play(state(active, status='completed'))
+        self.assertEqual(out['strategyFeedback']['status'], 'completed')
+        self.assertEqual(out['diagnostics']['mode'], 'native_auto')
+        self.assertIsNone(out['move'])
+        out = h.step(state(active, status='cancelled'))
+        self.assertIsNotNone(out['move'])
+        self.assertIsNone(out['strategyFeedback'])
+
+    def test_blocked_task_does_not_yield_to_harris(self):
+        h = Harness(board(), task_execution={"autonomousWithoutTask": True})
+        h.prime()
+        active = intent(goal('capture_city', (4, 5)), constraints={
+            'avoidTiles': [{'x':4, 'y':5}]})
+        out = h.step(state(active))
+        self.assertEqual(out['strategyFeedback']['status'], 'blocked')
+        self.assertIsNone(out['move'])
+
+
 if __name__ == '__main__':
     unittest.main()

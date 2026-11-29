@@ -44,6 +44,7 @@ interface PolicyEstimate {
 export interface StrategyBrief {
   changes?: { sinceTurn: number | null; fields: string[] };
   backend?: AgentReport['backend'];
+  autonomousWithoutTask?: boolean;
   taskExecution?: AgentReport['taskExecution'];
   execution?: { mode: string; phase: string; main: Position | null; allocatedTiles: number; basedOnTurn: number };
   focus?: { player: number | null; reason: string };
@@ -247,6 +248,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
   const lifecycle = current?.playerLifecycle ?? [];
   const report: StrategyBrief = { ...(ffa && decision?.focus ? { focus: { ...decision.focus } } : {}),
     ...(status.backend ? { backend: status.backend } : {}),
+    ...(status.autonomousWithoutTask !== undefined ? { autonomousWithoutTask: status.autonomousWithoutTask } : {}),
     ...(status.taskExecution ? { taskExecution: { ...status.taskExecution } } : {}),
     ...(decision?.execution ? { execution: { mode: decision.execution.mode, phase: decision.execution.phase,
       main: position(current, decision.execution.mainTile), allocatedTiles: decision.execution.allocatedTiles,

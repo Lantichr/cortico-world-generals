@@ -43,7 +43,7 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 5. 真人入房后点击“投开始票”。页面区分“已发送”和大厅确认；对局开始以“对局中”为准。也可在控制台让模型调用 `generals_start_agent({"room":"your-room","forceStart":false})` 入房，再调用 `generals_set_force_start({"enabled":true})` 投票。两种入房工具都接受当前服务器的完整房间链接。链接属于其他站点时会提示当前服务器地址。
 
-6. 开局后让模型读取 `generals_strategy_brief` 并通过 `generals_set_intent` 下达目标。默认 city-half-1 在无有效任务、任务完成或到期后等待 S2；页面会显示等待、执行、受阻或错误。任务执行和替换见[工具契约](docs/contracts.md#control-and-strategic-intents)。
+6. 开局后让模型读取 `generals_strategy_brief` 并通过 `generals_set_intent` 下达目标。默认 city-half-1 在没有未完成任务时等待 S2。若希望 S1 自主接管，在 World 配置中开启「无有效任务时由 S1 自主对局」并重启。任务受阻时继续重试。任务执行和替换见[工具契约](docs/contracts.md#control-and-strategic-intents)。
 
 7. 在 World 页打开“对局画面”。用 `generals_stop_agent` 停止 S1；结束后先 `generals_leave`，再加入下一局并重新委托。操作者要求手动对局时，用 `generals_join_private` 入房，开局后读取地图并使用移动工具。
 

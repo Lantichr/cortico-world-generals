@@ -161,7 +161,8 @@ def _parse_preferences(active):
 class Backend:
     def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
                  modifiers=None, swamps=None, deserts=None,
-                 allow_task_reinforcement=True, persist_task_transport=True):
+                 allow_task_reinforcement=True, persist_task_transport=True,
+                 autonomous_without_task=False):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -172,6 +173,7 @@ class Backend:
         self.epoch = int(control_epoch)
         self.allow_task_reinforcement = allow_task_reinforcement
         self.persist_task_transport = persist_task_transport
+        self.autonomous_without_task = autonomous_without_task
         self.modifiers = {int(value) for value in (modifiers or [])}
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
@@ -227,6 +229,7 @@ class Backend:
             "current_facts": "raw_observation",
             "preemption": ["emergency_general_defense", "one_step_general_capture"],
             "task_persistence": True,
+            "autonomousWithoutTask": self.autonomous_without_task,
             "taskExecution": self._task_execution_options(),
             "main_force_confirmation": "raw_observation_army_delta",
             "path_planning": {"version": "v2-force", "model": "bounded_simple_path_step_split",
@@ -1494,6 +1497,40 @@ class Backend:
     def _valid_move(self, gamemap, move, constraints, held, risk, allow_fog_target=False):
         return constraints.check(self.obs, gamemap, move, held, risk, allow_fog_target)
 
+    def _auto_move(self, gamemap, constraints, preferences):
+        risk = (preferences or {}).get("risk", "normal")
+        if preferences is not None:
+            preferred = self._one_step(gamemap, constraints, (), (), preferences)
+            if preferred:
+                return preferred
+        unconstrained = constraints.empty() and preferences is None
+        sink = MoveSink()
+        bot_blob.make_move(sink, gamemap)
+        if sink.move is not None:
+            source, destination, half = sink.move
+            source_index, destination_index = self._idx(source), self._idx(destination)
+            forced_half = (source_index, destination_index) in constraints.half_edges and not half
+            move = self._move(source_index, destination_index, half or forced_half)
+            if (not self._valid_move(gamemap, move, constraints, (), risk)
+                    and (unconstrained or not self._source_garrison_locked(gamemap, source_index))):
+                return move
+            if unconstrained and not forced_half:
+                return self._one_step(gamemap, constraints, (), (), preferences, respect_garrison=False)
+        if unconstrained:
+            return None
+        return self._one_step(gamemap, constraints, (), (), preferences, respect_garrison=True)
+
+    def _idle_move(self, gamemap, diagnostics, constraints=None, preferences=None):
+        diagnostics["mode"] = "wait"
+        if not self.autonomous_without_task:
+            return None
+        if constraints is None:
+            constraints = Constraints()
+            self._apply_half_edges(gamemap, constraints)
+            diagnostics["cityHalf"] = self._half_edge_diagnostic()
+        diagnostics["mode"] = "native_auto"
+        return self._auto_move(gamemap, constraints, preferences)
+
     # ---------------------------------------------------------------- main entry
     def step(self, gamemap, observation, context=None, strategy=None):
         started = time.perf_counter()
@@ -1574,8 +1611,11 @@ class Backend:
                                  "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
                        "knownGenerals": dict(self.known_generals), "lastRejectedStep": self.last_rejected_step}
         if intent is None:
-            diagnostics["mode"] = "wait"
-            return self._response(started, None, None, self._task_payload("no_intent"), diagnostics)
+            stopped = strategy and strategy.get("status") == "stopped"
+            move = None if stopped else self._idle_move(gamemap, diagnostics)
+            if stopped:
+                diagnostics["mode"] = "wait"
+            return self._response(started, move, None, self._task_payload("no_intent"), diagnostics)
         if intent.get("unsupported"):
             self._release_task()
             feedback = {"revision": intent["revision"], "status": "blocked", "reason": intent["unsupported"]}
@@ -1589,8 +1629,7 @@ class Backend:
         diagnostics["cityHalf"] = self._half_edge_diagnostic()
         diagnostics["preferences"] = preferences
         if intent["status"] == "completed":
-            move = None
-            diagnostics["mode"] = "wait"
+            move = self._idle_move(gamemap, diagnostics, constraints, preferences)
             feedback = {"revision": intent["revision"], "status": "completed", "reason": "goal_observed_complete"}
             task = {"kind": intent["goal"].get("kind"), "target": self._goal_target(intent["goal"]),
                     "phase": "completed", "mainTile": None, "allocatedTiles": []}
@@ -1606,8 +1645,7 @@ class Backend:
             self.completed_revision = intent["revision"]
             task = self.task
             self._release_task()
-            move = None
-            diagnostics["mode"] = "wait"
+            move = self._idle_move(gamemap, diagnostics, constraints, preferences)
             feedback = {"revision": intent["revision"], "status": "completed",
                         "reason": "goal_observed_complete:" + task["kind"]}
             return self._response(started, move, feedback,
@@ -1639,8 +1677,7 @@ class Backend:
             self.completed_revision = intent["revision"]
             task = self.task
             self._release_task()
-            move = None
-            diagnostics["mode"] = "wait"
+            move = self._idle_move(gamemap, diagnostics, constraints, preferences)
             feedback = {"revision": intent["revision"], "status": "completed", "reason": result["completed"]}
             return self._response(started, move, feedback,
                                   {"kind": task["kind"], "target": task["target"], "phase": "completed",

@@ -24,6 +24,7 @@ async function until(predicate: () => boolean | Promise<boolean>) {
 describe('default city-half-1 World control with a real Python process', () => {
   let server: WebSocketServer, peer: WebSocket, world: GeneralsWorld, dir: string;
   let packets: unknown[][];
+  let host: WorldHost, serverUrl: string;
   const call = (name: string, args: Record<string, unknown> = {}) => world.tools().find((tool) => tool.name === `generals_${name}`)!.handler(args, context);
   const status = async () => JSON.parse(await call('agent_status') as string);
   const send = (name: string, value: unknown) => peer.send('42' + JSON.stringify([name, value]));
@@ -63,13 +64,14 @@ describe('default city-half-1 World control with a real Python process', () => {
       });
       socket.send('0{"sid":"fixture","pingInterval":30000,"pingTimeout":10000}');
     });
-    world = new GeneralsWorld({ ...GENERALS_DEFAULTS,
-      serverUrl: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket` }, 'fixture-id', 'UTC');
-    await world.start({ store, log: nullLogger(),
+    serverUrl = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/socket.io/?EIO=4&transport=websocket`;
+    host = { store, log: nullLogger(),
       modelFacts: { model: () => { throw new Error('S1 cannot call a model'); }, accepts: () => false, contextWindow: () => undefined },
       pushEvent: async (event) => store.append({ ...event, origin: event.origin ?? 'external', blobs: undefined }),
       pushDeferred: () => {}, drainPendingEvents: async () => [], blob: () => null, reportUsage: () => {},
-    } satisfies WorldHost);
+    };
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl }, 'fixture-id', 'UTC');
+    await world.start(host);
   });
   afterEach(async () => {
     vi.restoreAllMocks();
@@ -141,6 +143,29 @@ describe('default city-half-1 World control with a real Python process', () => {
     await until(async () => (await status()).lastDecision?.observedTurn === 3);
     expect(attacks()).toHaveLength(1);
     expect((await status()).lastDecision).toMatchObject({ kind: 'wait', execution: { phase: 'no_intent' } });
+  });
+
+  it('lets opt-in Harris act before and after a task, and gives the S2 task priority', async () => {
+    await world.stop();
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl,
+      agent: { ...GENERALS_DEFAULTS.agent, autonomousWithoutTask: true } }, 'fixture-id', 'UTC');
+    await world.start(host);
+    await start();
+    frame(2);
+    await until(() => attacks().length === 1);
+    expect((await status()).lastDecision).toMatchObject({ kind: 'move', task: { kind: 'auto' }, execution: { mode: 'native_auto' } });
+    expect(JSON.parse(await call('strategy_brief') as string).autonomousWithoutTask).toBe(true);
+    const panel = await world.webUi().invoke!('room', 'status', []) as { execution: string };
+    expect(panel.execution).toContain('S1 自主对局');
+    await intent(1, { goal: { kind: 'gather', target: { x: 1, y: 0 } } });
+    frame(3, { attackIndex: 1 });
+    await until(() => attacks().length === 2);
+    expect((await status()).lastDecision).toMatchObject({ task: { kind: 'gather' } });
+    const report = await status();
+    await call('clear_intent', { gameId: report.gameId, controlEpoch: report.controlEpoch, revision: 2 });
+    frame(4, { attackIndex: 2 });
+    await until(() => attacks().length === 3);
+    expect((await status()).lastDecision).toMatchObject({ kind: 'move', execution: { mode: 'native_auto' } });
   });
 
   it.each(['stop', 'pause', 'intent', 'map'] as const)('discards a delayed real decision after %s changes', async (change) => {

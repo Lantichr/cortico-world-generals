@@ -39,10 +39,11 @@ export const STRATEGY_INTENT_PROPERTIES = {
 };
 
 /** Goal availability and expiry behavior follow the selected executor. */
-export function strategyIntentProperties(allowAuto = true): typeof STRATEGY_INTENT_PROPERTIES {
+export function strategyIntentProperties(allowAuto = true, autonomousWithoutTask = false): typeof STRATEGY_INTENT_PROPERTIES {
   if (allowAuto) return STRATEGY_INTENT_PROPERTIES;
   const properties = structuredClone(STRATEGY_INTENT_PROPERTIES);
-  properties.expiresTurn.description = '排他上界：到达此 turn 即失效，S1等待新的有效任务。';
+  properties.expiresTurn.description = autonomousWithoutTask ? '排他上界：到达此 turn 即失效，S1 恢复自主对局。'
+    : '排他上界：到达此 turn 即失效，S1 等待新的有效任务。';
   properties.goal.anyOf[0].properties.kind.enum = ['expand'];
   properties.goal.description = properties.goal.description.replace('auto/expand', 'expand');
   return properties;

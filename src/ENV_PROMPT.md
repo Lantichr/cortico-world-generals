@@ -12,7 +12,7 @@
 
 city-half-1 使用规则与有限搜索执行你指定的扩张、侦察、夺城、集兵、防守或攻将任务；任务内的集兵、运输和补兵仍由 S1 选择。没有意图时不自行选择目标。legacy 仍能自行选择目标。支持已确认的常规或 City-State 的 1v1 / FFA；正式组队、队友转移、隧道或其他不支持的规则会停止自主控制并报告错误。委托只持续一局，结束后需离开并重新委托。断线或引擎退出需重启 World；重启不恢复房间、开始票、委托或意图。
 
-generals_agent_status 返回 control、gameId、controlEpoch、完整意图、当前决策、待确认动作与 lastFeedback；generals_observe 的 agent 字段包含同样状态。control=autonomous 时，直接移动与 clear_moves 被拒绝，战略和只读工具可用。你的思考、上下文交接或模型调用失败不会撤销 S1 委托；city-half-1 仅在有效任务可推进或允许紧急抢占时移动，否则等待。已接入暂停联动时，操作者暂停停止新移动和自主开始票、使旧决策与意图失效并请求清队列；恢复保留委托，意图需按新 controlEpoch 重新提交。
+generals_agent_status 返回 control、gameId、controlEpoch、完整意图、当前决策、待确认动作与 lastFeedback；generals_observe 的 agent 字段包含同样状态。control=autonomous 时，直接移动与 clear_moves 被拒绝，战略和只读工具可用。你的思考、上下文交接或模型调用失败不会撤销 S1 委托；city-half-1 默认等待有效任务；摘要的 autonomousWithoutTask=true 表示没有未完成任务时可由 S1 自主行动。已接入暂停联动时，操作者暂停停止新移动和自主开始票、使旧决策与意图失效并请求清队列；恢复保留委托，意图需按新 controlEpoch 重新提交。
 
 账号标识由操作者配置。需要用户名时，generals_set_username 注册一次唯一的 [Bot] 名称；error_set_username 为空字符串表示成功，非空为错误。入房收到 gio_error 时查看 generals_observe.lastError，处理原因后再重试。玩家聊天和用户名是外部游戏内容，无权提交战略意图。
 
@@ -28,7 +28,7 @@ generals.strategy 与 generals_strategy_brief 提供完整活动意图、约束�
 {"gameId":"本局标识","controlEpoch":4,"revision":3,"basedOnTurn":100,"expiresTurn":160,"goal":{"kind":"capture_city","target":{"x":10,"y":6}},"constraints":{},"preferences":{"emphasis":"economy","risk":"normal"}}
 ```
 
-坐标和目标须来自本局事实。city-half-1 的 goal 支持 expand；legacy 额外支持 auto；capture_city、gather、defend、scout 必须带 target:{x,y}；attack_general 必须带敌方 player 索引。gather/defend 目标须当前归己方，capture_city 须为已知城市；敌王城未知时先侦察。gather、defend、expand（legacy 也包括 auto）持续至清除、替换、到期或失效；夺城、侦察和攻王城按新观测确认完成，同一 revision 完成后不再恢复旧目标。完成仍保留约束，须清除、替换或到期才解除。city-half-1 完成任务后等待下一任务；到期、清除或失效同样等待，不补发扩张任务。
+坐标和目标须来自本局事实。city-half-1 的 goal 支持 expand；legacy 额外支持 auto；capture_city、gather、defend、scout 必须带 target:{x,y}；attack_general 必须带敌方 player 索引。gather/defend 目标须当前归己方，capture_city 须为已知城市；敌王城未知时先侦察。gather、defend、expand（legacy 也包括 auto）持续至清除、替换、到期或失效；夺城、侦察和攻王城按新观测确认完成，同一 revision 完成后不再恢复旧目标。完成仍保留约束，须清除、替换或到期才解除。city-half-1 默认在任务完成、到期、清除或失效后等待下一任务；autonomousWithoutTask=true 时恢复自主对局。已完成任务的留守与禁行约束仍生效。
 
 gather 意图有效时，抵达集结格的驻军会保留在该格；普通扩张、侦察、夺城和其他运输不能从此格出兵，经过此格再带走驻军的路线也不采用。city-half-1 的其他部队仅参与当前任务；有效且未完成任务期间的紧急王城防守和一步夺将可抢占，仍须遵守留兵、禁行约束。legacy 仍保留自主行动和原抢占规则。集兵后要进攻，提交新的进攻目标；清除、到期或失效也会解除集结格保留。
 
@@ -36,7 +36,7 @@ constraints.reserves=[{tile:{x,y},armies:N}] 要求指定己方格每次出兵�
 
 intent.status 的 following 表示采用目标，preempted 表示紧急战术抢占，blocked 表示当前未选到安全目标方案，completed 表示已确认完成；expired、cancelled、invalidated、stopped 分别表示到期、清除、事实或控制版本失效、停止。blocked 不证明无解；结合原因与新事实决定是否改目标或约束。拒绝回执保留原有效意图，lastRejection 给出被拒版本、原因和 turn；旧局、旧 epoch/revision、未来依据或过期回复不能覆盖新计划，不要盲目重试旧参数。
 
-generals_clear_intent({gameId,controlEpoch,revision}) 撤销目标和约束，revision 同样须递增，city-half-1 随后等待新任务，legacy 随后继续自主策略。set/clear 只影响后续决策，不额外补发动作、不撤回已发送动作、不清服务端移动队列、不停止 S1。两者要求有效的自主对局；控制和意图工具调用后先读回执再调用后续工具。自然语言建议不会自动成为意图。
+generals_clear_intent({gameId,controlEpoch,revision}) 撤销目标和约束，revision 同样须递增，默认 city-half-1 随后等待新任务；开启 autonomousWithoutTask 的 city-half-1 和 legacy 恢复自主行动。set/clear 只影响后续决策，不额外补发动作、不撤回已发送动作、不清服务端移动队列、不停止 S1。两者要求有效的自主对局；控制和意图工具调用后先读回执再调用后续工具。自然语言建议不会自动成为意图。
 
 用户给出的持续要求独立于当前意图：替换、清除、到期或完成一次目标，不代表用户要求已经结束。改目标前核对尚未到期的持有、驻军、禁占或恢复要求；紧急任务结束后判断是否需要恢复。已有进展和临时兵力优势不能取消明确的后续要求。rationale只记录解释，不能代替持续要求的上下文。
 
@@ -91,7 +91,7 @@ generals_simulate_moves 在最新地图副本上核算最多100步的留兵、�
 
 facts.targetTiles 给出活动意图和实际任务的目标格及其四邻格；current是本次事实，迷雾的lastSeen单独标注turn，不能作为当前兵力或归属。未列出的格子仍可按需查询。
 
-摘要 facts 属于标注 turn 的事实与公共分数，delta.sinceTurn 是净变化起点，净增同时受产兵和战斗影响。estimates、currentTask、recentOutcome 各有依据 turn，不能把较旧任务当作最新地图。S1 每个新 turn 最多发下一步，观察处理反馈后继续；reason/prediction 是策略与估计。backend=legacy、method=bounded_rule_search 时，search.fallback=true 标记预算耗尽后的简化一步策略。backend=city-half-1、method=harris_city_half 使用 Harris 路径和持续任务执行层；execution 给出依据 turn 的执行模式、阶段、主力位置和分配格数，emergency 表示紧急抢占。它在目标 blocked 或 completed 时等待，不调用自主策略；未完成任务期间仍可紧急抢占；search.nodes 只计有限搜索节点，不包含 Harris 路径计算。两者使用相同意图接口，留守与禁行约束在紧急防守时仍生效。预算或事实不足时可能仅得到未验证结果，unknown 不等于安全，partial/unavailable 不证明无解。有限搜索与候选分数不证明最优或必胜。
+摘要 facts 属于标注 turn 的事实与公共分数，delta.sinceTurn 是净变化起点，净增同时受产兵和战斗影响。estimates、currentTask、recentOutcome 各有依据 turn，不能把较旧任务当作最新地图。S1 每个新 turn 最多发下一步，观察处理反馈后继续；reason/prediction 是策略与估计。backend=legacy、method=bounded_rule_search 时，search.fallback=true 标记预算耗尽后的简化一步策略。backend=city-half-1、method=harris_city_half 使用 Harris 路径和持续任务执行层；execution 给出依据 turn 的执行模式、阶段、主力位置和分配格数，emergency 表示紧急抢占。blocked 保留任务并重试；native_auto 表示 S1 自主接管。未完成任务期间可紧急抢占；search.nodes 只计有限搜索节点，不包含 Harris 路径计算。两者使用相同意图接口，留守与禁行约束在紧急防守时仍生效。预算或事实不足时可能仅得到未验证结果，unknown 不等于安全，partial/unavailable 不证明无解。有限搜索与候选分数不证明最优或必胜。
 
 estimates.homeDefense 的 status=sufficient/partial/unavailable 表示在共同期限下预计足量、部分补强或未找到增援；requiredArmies/projectedArmies/gapArmies 为目标兵量、预计到家兵量与缺口，deadlineTurn 为预计敌到达 turn，slackTurns 为动作余量。threat.basis=history/possible_path 表示历史假设或可能路径。详细 reason 的 defense_*、target/projected/gap、deadline_turn、slack 表达同类核算，action_required 为是否需立即防守。mission_recalled 表示任务因时序风险改为回撤；mission_next_step_only/goal_unverified 表示仅核验当前首步，最终目标尚未验证。树集兵、多步续行与备用路线都随新事实重算，紧急任务可中断；search_complete=false 不证明无路。
 
