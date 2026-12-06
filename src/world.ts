@@ -129,7 +129,7 @@ export class GeneralsWorld implements World {
     if (!['legacy', 'city-half-1'].includes(this.cfg.agent.backend)) throw new Error('Unsupported S1 backend');
     if (!this.cfg.agent.pythonExecutable.trim() || !Number.isSafeInteger(this.cfg.agent.pythonTimeoutMs)
       || this.cfg.agent.pythonTimeoutMs < 100 || this.cfg.agent.pythonTimeoutMs > 60_000) throw new Error('Invalid Python backend configuration');
-    for (const key of ['allowTaskReinforcement', 'persistTaskTransport', 'autonomousWithoutTask'] as const) {
+    for (const key of ['allowTaskReinforcement', 'persistTaskTransport', 'autonomousWithoutTask', 'autonomousWhenBlocked'] as const) {
       if (typeof this.cfg.agent[key] !== 'boolean') throw new Error(`Invalid agent configuration: ${key}`);
     }
     this.cityHalf = this.cfg.agent.backend === 'city-half-1' ? new CityHalfAgent(this.cfg.agent) : null;
@@ -172,7 +172,8 @@ export class GeneralsWorld implements World {
       else if (intent.status === 'completed') execution = this.cfg.agent.autonomousWithoutTask ? '任务已完成，S1 自主接管' : '任务已完成，等待 S2';
       else if (!intent.active || ['expired', 'invalidated', 'cancelled'].includes(intent.status)) execution = this.cfg.agent.autonomousWithoutTask ? 'S1 自主对局，等待 S2 接管' : '等待 S2 下达任务';
       else if (intent.status === 'preempted') execution = '紧急抢占任务';
-      else if (intent.status === 'blocked') execution = '任务受阻';
+      else if (intent.status === 'blocked') execution = decision?.execution?.mode === 'blocked_autonomous'
+        ? '任务受阻，S1 已用其他部队行动' : '任务受阻';
       else if (!decision || decision.observedTurn !== this.state?.turn) execution = '等待 S1 决策';
       else execution = decision.kind === 'move' ? '正在执行任务' : '任务等待中';
     } else if (this.phase === 'won' || this.phase === 'lost') execution = '本局结束';
@@ -317,7 +318,7 @@ export class GeneralsWorld implements World {
   tools(): ToolDef[] {
     const cityHalf = this.cfg.agent.backend === 'city-half-1';
     const taskOnly = cityHalf && !this.cfg.agent.autonomousWithoutTask;
-    const descriptions = strategyToolDescriptions(cityHalf, this.cfg.agent.autonomousWithoutTask);
+    const descriptions = strategyToolDescriptions(cityHalf, this.cfg.agent.autonomousWithoutTask, this.cfg.agent.autonomousWhenBlocked);
     const movesProperty = {
       type: 'array', minItems: 1, items: GENERALS_MOVE_SCHEMA,
       description: '按执行顺序给出 {from,to,half}。例如 moves:[{from:{x:0,y:0},to:{x:1,y:0}},{from:{x:1,y:0},to:{x:1,y:1},half:true}]。每步必须共边；from 和 to 内只放 x、y。',
@@ -893,7 +894,8 @@ export class GeneralsWorld implements World {
       operatorPaused: this.operatorPaused, operatorPauseLinked: this.operatorPauseLinked,
       phase: this.phase, observedTurn: this.state?.turn ?? null,
       backend: this.cfg.agent.backend, method: this.cityHalf ? 'harris_city_half' : 'bounded_rule_search',
-      ...(this.cityHalf ? { autonomousWithoutTask: this.cfg.agent.autonomousWithoutTask!, taskExecution: {
+      ...(this.cityHalf ? { autonomousWithoutTask: this.cfg.agent.autonomousWithoutTask!,
+        autonomousWhenBlocked: this.cfg.agent.autonomousWhenBlocked!, taskExecution: {
         allowTaskReinforcement: this.cfg.agent.allowTaskReinforcement!,
         persistTaskTransport: this.cfg.agent.persistTaskTransport!,
       } } : {}),

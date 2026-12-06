@@ -168,6 +168,33 @@ describe('default city-half-1 World control with a real Python process', () => {
     expect((await status()).lastDecision).toMatchObject({ kind: 'move', execution: { mode: 'native_auto' } });
   });
 
+  it('runs a blocked fallback through the move ledger while the S2 intent stays active', async () => {
+    await world.stop();
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl,
+      agent: { ...GENERALS_DEFAULTS.agent, autonomousWhenBlocked: true } }, 'fixture-id', 'UTC');
+    await world.start(host);
+    await start();
+    expect(attacks()).toHaveLength(0);
+    const map = [5, 5, ...Array(25).fill(0), ...Array(25).fill(-1)];
+    map[2] = 60; map[3] = 15; map[8] = 1000; map[26] = 5;
+    map[27] = map[28] = 0; map[33] = map[51] = 1;
+    const overrides = { map_diff: [0, map.length, ...map], cities_diff: [0, 1, 6],
+      scores: [{ i: 0, total: 75, tiles: 2 }, { i: 1, total: 1005, tiles: 2 }] };
+    frame(2, overrides);
+    await until(async () => (await status()).lastDecision?.observedTurn === 2);
+    expect(attacks()).toHaveLength(0);
+    await intent(1, { goal: { kind: 'capture_city', target: { x: 1, y: 1 } },
+      constraints: { avoidTiles: [{ x: 1, y: 1 }], reserves: [{ tile: { x: 0, y: 0 }, armies: 60 }] } });
+    frame(3, overrides);
+    await until(() => attacks().length === 1);
+    expect(attacks()[0].slice(0, 2)).toEqual(['attack', 1]);
+    expect(attacks()[0][2]).not.toBe(6);
+    expect((await status())).toMatchObject({ autonomousWithoutTask: false, autonomousWhenBlocked: true,
+      intent: { status: 'blocked', active: { revision: 1 } }, lastDecision: { execution: { mode: 'blocked_autonomous' } } });
+    const panel = await world.webUi().invoke!('room', 'status', []) as { execution: string };
+    expect(panel.execution).toContain('S1 已用其他部队行动');
+  });
+
   it.each(['stop', 'pause', 'intent', 'map'] as const)('discards a delayed real decision after %s changes', async (change) => {
     await start();
     await intent(1);

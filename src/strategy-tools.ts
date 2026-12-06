@@ -5,14 +5,17 @@ export const STRATEGY_TOOL_DESCRIPTIONS = {
   setIntent: 'Give autonomous S1 a complete replacement goal and hard constraints. Use observed gameId/controlEpoch, increase revision beyond intent.lastRevision, and set basedOnTurn to the facts actually used. expiresTurn is exclusive. constraints is required, including {} when empty. Rejections preserve the active intent. Acceptance registers the intent for subsequent decisions, not completed movement. Read the receipt; continue only to correct an error or check necessary new facts.',
 } as const;
 
-export function strategyToolDescriptions(cityHalf: boolean, autonomousWithoutTask = false): Record<keyof typeof STRATEGY_TOOL_DESCRIPTIONS, string> {
+export function strategyToolDescriptions(cityHalf: boolean, autonomousWithoutTask = false, autonomousWhenBlocked = false): Record<keyof typeof STRATEGY_TOOL_DESCRIPTIONS, string> {
   if (!cityHalf) return STRATEGY_TOOL_DESCRIPTIONS;
   const idle = autonomousWithoutTask ? 'Without an unfinished task, S1 can play autonomously; completed tasks retain their hard constraints.'
     : 'Without an unfinished task, S1 waits.';
+  const blocked = autonomousWhenBlocked
+    ? 'While a task is blocked, S1 can use unassigned forces within its constraints and will retry the task.'
+    : 'A blocked task is retried.';
   return {
     ...STRATEGY_TOOL_DESCRIPTIONS,
     strategyBrief: STRATEGY_TOOL_DESCRIPTIONS.strategyBrief.replace('S1 continues acting during replies.',
       'S1 executes valid tasks during replies. ' + idle),
-    setIntent: STRATEGY_TOOL_DESCRIPTIONS.setIntent + ' This backend rejects auto. A blocked task is retried. ' + idle + ' Emergency general defense and one-step general capture may preempt an unfinished task within its hard constraints.',
+    setIntent: STRATEGY_TOOL_DESCRIPTIONS.setIntent + ' This backend rejects auto. ' + blocked + ' ' + idle + ' Emergency general defense and one-step general capture may preempt an unfinished task within its hard constraints.',
   };
 }

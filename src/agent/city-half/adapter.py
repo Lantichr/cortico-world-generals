@@ -31,7 +31,7 @@ class Adapter:
         if not isinstance(task_execution, dict):
             raise ValueError("taskExecution must be an object")
         for key, value in task_execution.items():
-            if key not in ("allowTaskReinforcement", "persistTaskTransport", "autonomousWithoutTask") or type(value) is not bool:
+            if key not in ("allowTaskReinforcement", "persistTaskTransport", "autonomousWithoutTask", "autonomousWhenBlocked") or type(value) is not bool:
                 raise ValueError("invalid taskExecution option: %s" % key)
         self.width = int(request["width"])
         self.height = int(request["height"])
@@ -54,6 +54,7 @@ class Adapter:
             allow_task_reinforcement=task_execution.get("allowTaskReinforcement", True),
             persist_task_transport=task_execution.get("persistTaskTransport", True),
             autonomous_without_task=task_execution.get("autonomousWithoutTask", False),
+            autonomous_when_blocked=task_execution.get("autonomousWhenBlocked", False),
         )
         return {
             "implementation": IMPLEMENTATION,

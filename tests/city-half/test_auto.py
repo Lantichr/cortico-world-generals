@@ -133,5 +133,30 @@ class AutonomousWithoutTaskTest(unittest.TestCase):
         self.assertIsNone(out['move'])
 
 
+class AutonomousWhenBlockedTest(unittest.TestCase):
+    def test_other_forces_act_within_constraints_until_same_task_can_resume(self):
+        sim = board()
+        sim.tile(4, 5, owner=1, army=1000, city=True)
+        sim.tile(1, 1, owner=0, army=15)
+        h = Harness(sim, task_execution={"autonomousWhenBlocked": True, "allowTaskReinforcement": False})
+        h.prime()
+        active = intent(goal('capture_city', (4, 5)), constraints={
+            'avoidTiles': [{'x':1, 'y':0}],
+            'reserves': [{'tile': {'x':0, 'y':0}, 'armies':99}],
+        }, preferences={'emphasis':'economy', 'risk':'normal'})
+        for _ in range(2):
+            out = h.play(state(active))
+            self.assertEqual(out['diagnostics']['mode'], 'blocked_autonomous')
+            self.assertEqual(out['strategyFeedback']['status'], 'blocked')
+            self.assertEqual(out['task']['mainTile'], 40)
+            self.assertNotIn(out['move']['from'], {0, 1, *out['task']['allocatedTiles']})
+            self.assertNotEqual(out['move']['to'], 1)
+        sim.tile(4, 5, owner=1, army=2, city=True)
+        resumed = h.step(state(active))
+        self.assertEqual(resumed['strategyFeedback']['revision'], active['revision'])
+        self.assertEqual(resumed['strategyFeedback']['status'], 'following')
+        self.assertEqual((resumed['move']['from'], resumed['move']['to']), (40, 49))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -60,6 +60,7 @@ export class CityHalfAgent {
           allowTaskReinforcement: this.options.allowTaskReinforcement ?? true,
           persistTaskTransport: this.options.persistTaskTransport ?? true,
           autonomousWithoutTask: this.options.autonomousWithoutTask ?? false,
+          autonomousWhenBlocked: this.options.autonomousWhenBlocked ?? false,
         },
         swamps: observation.swamps ?? [], deserts: observation.deserts ?? [],
         modifiers: observation.modifiers ?? [] });

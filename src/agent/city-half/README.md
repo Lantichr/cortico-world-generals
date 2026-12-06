@@ -7,12 +7,14 @@ The World starts `adapter.py` with isolated imports, unbuffered JSONL and byteco
 The process has no game connection or LLM client. Its input is the current server view and
 versioned S2 intent; the TypeScript World validates and submits its single next move.
 
-`native_candidate.py` preserves task movement selection; `backend.py` runs only explicit tasks. The S2
+`native_candidate.py` selects task moves in `backend.py`. The S2
 execution layer supports expand, capture_city, gather, defend, scout and attack_general.
 It uses Harris routes and move selection, checks reserves and avoided tiles, and can preempt
 unfinished tasks for visible emergency defense or an adjacent general capture. Without an
-unfinished task, or when no task step is available, it waits. It does not call the autonomous
-blob policy for fallback movement. Pending moves use army
+unfinished task, or when no task step is available, it waits by default. The init options
+`taskExecution.autonomousWithoutTask` and `taskExecution.autonomousWhenBlocked` independently
+allow the Harris policy to act in those cases. Blocked-turn movement skips allocated sources
+and retains the active task and hard constraints. Pending moves use army
 changes to track the task carrier; server processing remains a separate World observation.
 When a visible defense demand exists, a departure from the general to an owned city sends half.
 This rule applies to that directed edge and is unrelated to the City-State game mode.

@@ -162,7 +162,7 @@ class Backend:
     def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
                  modifiers=None, swamps=None, deserts=None,
                  allow_task_reinforcement=True, persist_task_transport=True,
-                 autonomous_without_task=False):
+                 autonomous_without_task=False, autonomous_when_blocked=False):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -174,6 +174,7 @@ class Backend:
         self.allow_task_reinforcement = allow_task_reinforcement
         self.persist_task_transport = persist_task_transport
         self.autonomous_without_task = autonomous_without_task
+        self.autonomous_when_blocked = autonomous_when_blocked
         self.modifiers = {int(value) for value in (modifiers or [])}
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
@@ -223,13 +224,14 @@ class Backend:
                             "emphasis_scope": "one_step_expand",
                             "risk_scope": "all_routes_and_final_landings"},
             "constraints": ["avoidTiles", "reserves", "gather_defend_target_hold"],
-            "constraint_scope": "every_submitted_task_and_preemption_move",
+            "constraint_scope": "every_submitted_move_with_active_constraints",
             "rule_flags": {"leapfrog": self.leapfrog, "defection": self.defection,
                            "swamps": sorted(self.swamps), "deserts": sorted(self.deserts)},
             "current_facts": "raw_observation",
             "preemption": ["emergency_general_defense", "one_step_general_capture"],
             "task_persistence": True,
             "autonomousWithoutTask": self.autonomous_without_task,
+            "autonomousWhenBlocked": self.autonomous_when_blocked,
             "taskExecution": self._task_execution_options(),
             "main_force_confirmation": "raw_observation_army_delta",
             "path_planning": {"version": "v2-force", "model": "bounded_simple_path_step_split",
@@ -1497,13 +1499,13 @@ class Backend:
     def _valid_move(self, gamemap, move, constraints, held, risk, allow_fog_target=False):
         return constraints.check(self.obs, gamemap, move, held, risk, allow_fog_target)
 
-    def _auto_move(self, gamemap, constraints, preferences):
+    def _auto_move(self, gamemap, constraints, preferences, allocated=(), held=()):
         risk = (preferences or {}).get("risk", "normal")
         if preferences is not None:
-            preferred = self._one_step(gamemap, constraints, (), (), preferences)
+            preferred = self._one_step(gamemap, constraints, allocated, held, preferences)
             if preferred:
                 return preferred
-        unconstrained = constraints.empty() and preferences is None
+        unconstrained = constraints.empty() and preferences is None and not allocated and not held
         sink = MoveSink()
         bot_blob.make_move(sink, gamemap)
         if sink.move is not None:
@@ -1511,14 +1513,14 @@ class Backend:
             source_index, destination_index = self._idx(source), self._idx(destination)
             forced_half = (source_index, destination_index) in constraints.half_edges and not half
             move = self._move(source_index, destination_index, half or forced_half)
-            if (not self._valid_move(gamemap, move, constraints, (), risk)
+            if (source_index not in allocated and not self._valid_move(gamemap, move, constraints, held, risk)
                     and (unconstrained or not self._source_garrison_locked(gamemap, source_index))):
                 return move
             if unconstrained and not forced_half:
-                return self._one_step(gamemap, constraints, (), (), preferences, respect_garrison=False)
+                return self._one_step(gamemap, constraints, allocated, held, preferences, respect_garrison=False)
         if unconstrained:
             return None
-        return self._one_step(gamemap, constraints, (), (), preferences, respect_garrison=True)
+        return self._one_step(gamemap, constraints, allocated, held, preferences, respect_garrison=True)
 
     def _idle_move(self, gamemap, diagnostics, constraints=None, preferences=None):
         diagnostics["mode"] = "wait"
@@ -1693,7 +1695,9 @@ class Backend:
             return self._response(started, result["move"], feedback, self._task_payload(self.task["phase"]),
                                   diagnostics)
         move = None
-        diagnostics["mode"] = "wait"
+        if self.autonomous_when_blocked and not self.task.get("pending"):
+            move = self._auto_move(gamemap, constraints, preferences, self._allocated(self.task), held)
+        diagnostics["mode"] = "blocked_autonomous" if move else "wait"
         feedback = {"revision": intent["revision"], "status": "blocked",
                     "reason": "goal:%s;blocked:%s" % (self.task["kind"], result.get("blocked", "no_step"))}
         return self._response(started, move, feedback, self._task_payload("blocked"), diagnostics)

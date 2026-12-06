@@ -145,6 +145,7 @@ export interface AgentReport {
   observedTurn: number | null;
   backend?: 'legacy' | 'city-half-1';
   autonomousWithoutTask?: boolean;
+  autonomousWhenBlocked?: boolean;
   taskExecution?: { allowTaskReinforcement: boolean; persistTaskTransport: boolean };
   method: 'bounded_rule_search' | 'harris_city_half';
   activeIntentRevision: number | null;
