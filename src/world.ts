@@ -90,6 +90,7 @@ export class GeneralsWorld implements World {
   private readonly agent: GeneralsAgent;
   private readonly cityHalf: CityHalfAgent | null;
   private cityStep: Promise<void> | null = null;
+  private blockedAutonomy: AgentReport['blockedAutonomy'];
   private lastAfkWarning: Record<string, unknown> | null = null;
   private scoreWarnAfk = false;
   private gameId: string | null = null;
@@ -131,6 +132,10 @@ export class GeneralsWorld implements World {
       || this.cfg.agent.pythonTimeoutMs < 100 || this.cfg.agent.pythonTimeoutMs > 60_000) throw new Error('Invalid Python backend configuration');
     for (const key of ['allowTaskReinforcement', 'persistTaskTransport', 'autonomousWithoutTask', 'autonomousWhenBlocked'] as const) {
       if (typeof this.cfg.agent[key] !== 'boolean') throw new Error(`Invalid agent configuration: ${key}`);
+    }
+    const blockedPercent = this.cfg.agent.blockedAutonomyPercent!;
+    if (!Number.isInteger(blockedPercent) || blockedPercent < 0 || blockedPercent > 100) {
+      throw new Error('Invalid agent configuration: blockedAutonomyPercent');
     }
     this.cityHalf = this.cfg.agent.backend === 'city-half-1' ? new CityHalfAgent(this.cfg.agent) : null;
     this.backendCheck = this.cityHalf ? 'unchecked' : 'not-required';
@@ -318,7 +323,7 @@ export class GeneralsWorld implements World {
   tools(): ToolDef[] {
     const cityHalf = this.cfg.agent.backend === 'city-half-1';
     const taskOnly = cityHalf && !this.cfg.agent.autonomousWithoutTask;
-    const descriptions = strategyToolDescriptions(cityHalf, this.cfg.agent.autonomousWithoutTask, this.cfg.agent.autonomousWhenBlocked);
+    const descriptions = strategyToolDescriptions(cityHalf, this.cfg.agent.autonomousWithoutTask, this.blockedAutonomyPercent());
     const movesProperty = {
       type: 'array', minItems: 1, items: GENERALS_MOVE_SCHEMA,
       description: '按执行顺序给出 {from,to,half}。例如 moves:[{from:{x:0,y:0},to:{x:1,y:0}},{from:{x:1,y:0},to:{x:1,y:1},half:true}]。每步必须共边；from 和 to 内只放 x、y。',
@@ -496,6 +501,7 @@ export class GeneralsWorld implements World {
       }
       this.votePending = false;
       this.gameId = randomUUID();
+      this.blockedAutonomy = undefined;
       this.strategyReportRevision++;
       this.controlEpoch++;
       this.intents.reset();
@@ -818,8 +824,11 @@ export class GeneralsWorld implements World {
         const observation = this.agentObservation(), backend = this.cityHalf;
         const isCurrentControl = () => this.control === 'autonomous' && !this.operatorPaused && this.phase === 'playing'
           && this.gameId === observation.gameId && this.controlEpoch === observation.controlEpoch;
-        const pending = backend.decide(observation, intent).then(({ decision, feedback }) => {
+        const pending = backend.decide(observation, intent).then(({ decision, feedback, blockedAutonomy }) => {
           if (!isCurrentControl()) return;
+          const controlEpoch = observation.controlEpoch;
+          const sent = this.blockedAutonomy?.controlEpoch === controlEpoch ? this.blockedAutonomy.sent : 0;
+          this.blockedAutonomy = { ...blockedAutonomy, sent, controlEpoch };
           // Every move still has to match the current map and S2 revision at submission.
           if (this.observationRevision !== observation.revision || this.intents.snapshot().lastRevision !== intent.lastRevision) return;
           this.intents.feedback(feedback);
@@ -853,6 +862,7 @@ export class GeneralsWorld implements World {
       const receipt = this.sendMoves([move], decision);
       const attackIndex = receipt.moves[0]?.attackIndex;
       if (attackIndex !== undefined) {
+        if (decision.execution?.mode === 'blocked_autonomous' && this.blockedAutonomy) this.blockedAutonomy.sent++;
         const action: AgentAction = {
           actionId: `${this.gameId}:${this.controlEpoch}:${attackIndex}`, gameId: this.gameId!,
           controlEpoch: this.controlEpoch, observedTurn: state.turn, attackIndex, ...move,
@@ -883,6 +893,10 @@ export class GeneralsWorld implements World {
     this.cityStep = null;
   }
 
+  private blockedAutonomyPercent(): number {
+    return this.cfg.agent.autonomousWhenBlocked ? this.cfg.agent.blockedAutonomyPercent! : 0;
+  }
+
   private agentStatus(): AgentReport {
     let lastDecision = this.lastDecision;
     if (lastDecision?.kind === 'move') {
@@ -895,7 +909,8 @@ export class GeneralsWorld implements World {
       phase: this.phase, observedTurn: this.state?.turn ?? null,
       backend: this.cfg.agent.backend, method: this.cityHalf ? 'harris_city_half' : 'bounded_rule_search',
       ...(this.cityHalf ? { autonomousWithoutTask: this.cfg.agent.autonomousWithoutTask!,
-        autonomousWhenBlocked: this.cfg.agent.autonomousWhenBlocked!, taskExecution: {
+        autonomousWhenBlocked: this.cfg.agent.autonomousWhenBlocked!, blockedAutonomyPercent: this.blockedAutonomyPercent(),
+        ...(this.blockedAutonomy ? { blockedAutonomy: { ...this.blockedAutonomy } } : {}), taskExecution: {
         allowTaskReinforcement: this.cfg.agent.allowTaskReinforcement!,
         persistTaskTransport: this.cfg.agent.persistTaskTransport!,
       } } : {}),
@@ -964,6 +979,7 @@ export class GeneralsWorld implements World {
     this.lobby = null;
     this.state = null;
     this.gameId = null;
+    this.blockedAutonomy = undefined;
     this.control = 'manual';
     this.controlEpoch++;
     this.intents.reset('stopped', phase);

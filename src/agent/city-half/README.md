@@ -13,7 +13,8 @@ It uses Harris routes and move selection, checks reserves and avoided tiles, and
 unfinished tasks for visible emergency defense or an adjacent general capture. Without an
 unfinished task, or when no task step is available, it waits by default. The init options
 `taskExecution.autonomousWithoutTask` and `taskExecution.autonomousWhenBlocked` independently
-allow the Harris policy to act in those cases. Blocked-turn movement skips allocated sources
+allow the Harris policy to act in those cases. `taskExecution.blockedAutonomyPercent`
+spaces the blocked-turn attempts evenly across eligible turns. Blocked-turn movement skips allocated sources
 and retains the active task and hard constraints. Pending moves use army
 changes to track the task carrier; server processing remains a separate World observation.
 When a visible defense demand exists, a departure from the general to an owned city sends half.

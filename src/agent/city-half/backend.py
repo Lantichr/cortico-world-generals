@@ -162,7 +162,7 @@ class Backend:
     def __init__(self, game_id, player_index, player_count, width, height, mode, seed, control_epoch=1,
                  modifiers=None, swamps=None, deserts=None,
                  allow_task_reinforcement=True, persist_task_transport=True,
-                 autonomous_without_task=False, autonomous_when_blocked=False):
+                 autonomous_without_task=False, autonomous_when_blocked=False, blocked_autonomy_percent=100):
         self.game_id = str(game_id)
         self.player_index = int(player_index)
         self.player_count = int(player_count)
@@ -175,6 +175,8 @@ class Backend:
         self.persist_task_transport = persist_task_transport
         self.autonomous_without_task = autonomous_without_task
         self.autonomous_when_blocked = autonomous_when_blocked
+        self.blocked_autonomy_percent = blocked_autonomy_percent if autonomous_when_blocked else 0
+        self._reset_blocked_autonomy()
         self.modifiers = {int(value) for value in (modifiers or [])}
         self.defection = MODIFIER_DEFECTION in self.modifiers
         self.leapfrog = MODIFIER_LEAPFROG in self.modifiers
@@ -232,6 +234,7 @@ class Backend:
             "task_persistence": True,
             "autonomousWithoutTask": self.autonomous_without_task,
             "autonomousWhenBlocked": self.autonomous_when_blocked,
+            "blockedAutonomyPercent": self.blocked_autonomy_percent,
             "taskExecution": self._task_execution_options(),
             "main_force_confirmation": "raw_observation_army_delta",
             "path_planning": {"version": "v2-force", "model": "bounded_simple_path_step_split",
@@ -1533,6 +1536,22 @@ class Backend:
         diagnostics["mode"] = "native_auto"
         return self._auto_move(gamemap, constraints, preferences)
 
+    def _reset_blocked_autonomy(self):
+        self._last_blocked_turn = None
+        self.blocked_opportunities = 0
+        self.blocked_attempts = 0
+
+    def _allow_blocked_autonomy(self):
+        if self.task.get("pending") or self._last_blocked_turn == self.turn:
+            return False
+        self._last_blocked_turn = self.turn
+        self.blocked_opportunities += 1
+        # A permit expires on this turn even when no legal move is found.
+        if self.blocked_attempts >= self.blocked_opportunities * self.blocked_autonomy_percent // 100:
+            return False
+        self.blocked_attempts += 1
+        return True
+
     # ---------------------------------------------------------------- main entry
     def step(self, gamemap, observation, context=None, strategy=None):
         started = time.perf_counter()
@@ -1564,6 +1583,7 @@ class Backend:
             return self._response(started, None, feedback, self._task_payload("blocked"), diagnostics)
         if epoch > self.epoch:
             self.epoch = epoch
+            self._reset_blocked_autonomy()
             self._release()
             self.active_revision = 0
             self.last_revision = 0
@@ -1695,7 +1715,7 @@ class Backend:
             return self._response(started, result["move"], feedback, self._task_payload(self.task["phase"]),
                                   diagnostics)
         move = None
-        if self.autonomous_when_blocked and not self.task.get("pending"):
+        if self._allow_blocked_autonomy():
             move = self._auto_move(gamemap, constraints, preferences, self._allocated(self.task), held)
         diagnostics["mode"] = "blocked_autonomous" if move else "wait"
         feedback = {"revision": intent["revision"], "status": "blocked",
@@ -1744,6 +1764,7 @@ class Backend:
     def _response(self, started, move, feedback, task, diagnostics):
         self._record_city_half(move, diagnostics)
         diagnostics["taskExecution"] = self._task_execution_options()
+        diagnostics["blockedAutonomy"] = {"opportunities": self.blocked_opportunities, "attempts": self.blocked_attempts}
         diagnostics["planning"] = {
             "nodesSpent": self._plan_nodes_spent,
             "calls": self._plan_calls,

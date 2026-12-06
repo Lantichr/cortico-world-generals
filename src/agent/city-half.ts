@@ -1,10 +1,16 @@
 import { fileURLToPath } from 'node:url';
 import type { GeneralsConfigSection } from '../config.ts';
-import type { AgentDecision, AgentObservation, AgentTaskKind, StrategyIntentState } from './contracts.ts';
+import type { AgentDecision, AgentObservation, AgentTaskKind, BlockedAutonomyCounts, StrategyIntentState } from './contracts.ts';
 import type { StrategyFeedback } from './strategy.ts';
 import { PythonChannel } from './python-channel.ts';
 
 export const CITY_HALF_IMPLEMENTATION = 'harris@71e6b58:s2-city-half-task-only/1';
+interface CityHalfResult {
+  decision: AgentDecision;
+  feedback: StrategyFeedback | null;
+  blockedAutonomy: BlockedAutonomyCounts;
+}
+
 const SCRIPT = fileURLToPath(new URL('./city-half/adapter.py', import.meta.url));
 const TASKS: Record<string, AgentTaskKind> = { wait: 'wait', expand: 'expand', capture_city: 'capture_city',
   gather: 'gather', defend: 'defend', scout: 'scout', attack_general: 'capture_general', capture_general: 'capture_general' };
@@ -44,7 +50,7 @@ export class CityHalfAgent {
     }
   }
 
-  async decide(observation: AgentObservation, strategy: StrategyIntentState): Promise<{ decision: AgentDecision; feedback: StrategyFeedback | null }> {
+  async decide(observation: AgentObservation, strategy: StrategyIntentState): Promise<CityHalfResult> {
     const playerCount = Math.max(observation.generals.length, observation.playerIndex + 1,
       ...(observation.playerLifecycle ?? []).map((player) => player.player + 1));
     const generals = Array.from({ length: playerCount }, (_, player) => observation.generals[player] ?? -1);
@@ -61,6 +67,7 @@ export class CityHalfAgent {
           persistTaskTransport: this.options.persistTaskTransport ?? true,
           autonomousWithoutTask: this.options.autonomousWithoutTask ?? false,
           autonomousWhenBlocked: this.options.autonomousWhenBlocked ?? false,
+          blockedAutonomyPercent: this.options.blockedAutonomyPercent ?? 100,
         },
         swamps: observation.swamps ?? [], deserts: observation.deserts ?? [],
         modifiers: observation.modifiers ?? [] });
@@ -88,7 +95,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 /** Validate the subprocess boundary before a decision can reach the common move executor. */
-export function decodeCityHalfReply(reply: Record<string, unknown>, observation: AgentObservation): { decision: AgentDecision; feedback: StrategyFeedback | null } {
+export function decodeCityHalfReply(reply: Record<string, unknown>, observation: AgentObservation): CityHalfResult {
   const task = object(reply.task), diagnostics = object(reply.diagnostics);
   const tile = (value: unknown): number | null => {
     if (value === null) return null;
@@ -109,13 +116,20 @@ export function decodeCityHalfReply(reply: Record<string, unknown>, observation:
   }
   const planning = object(diagnostics.planning);
   if (!Number.isSafeInteger(planning.nodesSpent) || (planning.nodesSpent as number) < 0) throw new Error('Invalid city-half-1 search count');
+  const counts = object(diagnostics.blockedAutonomy);
+  const { opportunities, attempts } = counts;
+  if (typeof opportunities !== 'number' || !Number.isSafeInteger(opportunities) || opportunities < 0
+    || typeof attempts !== 'number' || !Number.isSafeInteger(attempts) || attempts < 0 || attempts > opportunities) {
+    throw new Error('Invalid city-half-1 blocked autonomy counts');
+  }
+  const blockedAutonomy = { opportunities, attempts };
   const base = { gameId: observation.gameId, controlEpoch: observation.controlEpoch,
     basedOnRevision: observation.revision, observedTurn: observation.turn,
     task: { kind, target: tile(task.target) },
     execution: { mode: diagnostics.mode, phase: task.phase, mainTile: tile(task.mainTile), allocatedTiles: task.allocatedTiles.length },
     reason: feedback?.reason ?? `city_half:${diagnostics.mode}:${task.phase}`,
     search: { nodes: planning.nodesSpent as number, elapsedMs: reply.computeMs, fallback: diagnostics.mode === 'constraint_fallback' } };
-  if (reply.move === null) return { decision: { ...base, kind: 'wait' }, feedback };
+  if (reply.move === null) return { decision: { ...base, kind: 'wait' }, feedback, blockedAutonomy };
   const move = object(reply.move), from = tile(move.from), to = tile(move.to);
   if (from === null || to === null || typeof move.half !== 'boolean'
     || Math.abs(from % observation.width - to % observation.width)
@@ -123,5 +137,5 @@ export function decodeCityHalfReply(reply: Record<string, unknown>, observation:
   const source = observation.tiles[from], sentArmies = move.half ? Math.floor(source.armies! / 2) : source.armies! - 1;
   return { decision: { ...base, kind: 'move', move: { from, to, half: move.half },
     prediction: { sentArmies, remainingArmies: source.armies! - sentArmies },
-    plan: { routes: [{ path: [from, to], half: move.half }], nextStepOnly: true } }, feedback };
+    plan: { routes: [{ path: [from, to], half: move.half }], nextStepOnly: true } }, feedback, blockedAutonomy };
 }

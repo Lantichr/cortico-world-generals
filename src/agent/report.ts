@@ -46,6 +46,7 @@ export interface StrategyBrief {
   backend?: AgentReport['backend'];
   autonomousWithoutTask?: boolean;
   autonomousWhenBlocked?: boolean;
+  blockedAutonomyPercent?: number;
   taskExecution?: AgentReport['taskExecution'];
   execution?: { mode: string; phase: string; main: Position | null; allocatedTiles: number; basedOnTurn: number };
   focus?: { player: number | null; reason: string };
@@ -251,6 +252,7 @@ export function createStrategyBrief(observation: AgentObservation | null, status
     ...(status.backend ? { backend: status.backend } : {}),
     ...(status.autonomousWithoutTask !== undefined ? { autonomousWithoutTask: status.autonomousWithoutTask } : {}),
     ...(status.autonomousWhenBlocked !== undefined ? { autonomousWhenBlocked: status.autonomousWhenBlocked } : {}),
+    ...(status.blockedAutonomyPercent !== undefined ? { blockedAutonomyPercent: status.blockedAutonomyPercent } : {}),
     ...(status.taskExecution ? { taskExecution: { ...status.taskExecution } } : {}),
     ...(decision?.execution ? { execution: { mode: decision.execution.mode, phase: decision.execution.phase,
       main: position(current, decision.execution.mainTile), allocatedTiles: decision.execution.allocatedTiles,
@@ -314,7 +316,7 @@ export function createStrategyUpdate(previous: StrategyBrief, next: StrategyBrie
     || previous.playerIndex !== next.playerIndex || (previous.turn ?? -1) > (next.turn ?? -1);
   const fields: Record<string, unknown> = {}, facts: Partial<StrategyBrief['facts']> = {};
   for (const key of ['playerIndex', 'phase', 'control', 'operatorPaused', 'operatorPauseLinked', 'backend',
-    'intent', 'currentTask', 'execution', 'autonomousWhenBlocked', 'taskExecution', 'estimates', 'recentOutcome', 'focus'] as const) {
+    'intent', 'currentTask', 'execution', 'autonomousWhenBlocked', 'blockedAutonomyPercent', 'taskExecution', 'estimates', 'recentOutcome', 'focus'] as const) {
     if (reset || JSON.stringify(previous[key]) !== JSON.stringify(next[key])) fields[key] = next[key] ?? null;
   }
   for (const key of Object.keys(next.facts) as Array<keyof StrategyBrief['facts']>) {

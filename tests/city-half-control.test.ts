@@ -168,10 +168,10 @@ describe('default city-half-1 World control with a real Python process', () => {
     expect((await status()).lastDecision).toMatchObject({ kind: 'move', execution: { mode: 'native_auto' } });
   });
 
-  it('runs a blocked fallback through the move ledger while the S2 intent stays active', async () => {
+  it('paces blocked fallbacks at 50% and counts submitted moves without clearing the intent', async () => {
     await world.stop();
     world = new GeneralsWorld({ ...GENERALS_DEFAULTS, serverUrl,
-      agent: { ...GENERALS_DEFAULTS.agent, autonomousWhenBlocked: true } }, 'fixture-id', 'UTC');
+      agent: { ...GENERALS_DEFAULTS.agent, autonomousWhenBlocked: true, blockedAutonomyPercent: 50 } }, 'fixture-id', 'UTC');
     await world.start(host);
     await start();
     expect(attacks()).toHaveLength(0);
@@ -186,10 +186,15 @@ describe('default city-half-1 World control with a real Python process', () => {
     await intent(1, { goal: { kind: 'capture_city', target: { x: 1, y: 1 } },
       constraints: { avoidTiles: [{ x: 1, y: 1 }], reserves: [{ tile: { x: 0, y: 0 }, armies: 60 }] } });
     frame(3, overrides);
+    await until(async () => (await status()).lastDecision?.observedTurn === 3);
+    expect(attacks()).toHaveLength(0);
+    expect((await status()).blockedAutonomy).toMatchObject({ opportunities: 1, attempts: 0, sent: 0 });
+    frame(4, overrides);
     await until(() => attacks().length === 1);
     expect(attacks()[0].slice(0, 2)).toEqual(['attack', 1]);
     expect(attacks()[0][2]).not.toBe(6);
-    expect((await status())).toMatchObject({ autonomousWithoutTask: false, autonomousWhenBlocked: true,
+    expect((await status())).toMatchObject({ autonomousWithoutTask: false, autonomousWhenBlocked: true, blockedAutonomyPercent: 50,
+      blockedAutonomy: { opportunities: 2, attempts: 1, sent: 1 },
       intent: { status: 'blocked', active: { revision: 1 } }, lastDecision: { execution: { mode: 'blocked_autonomous' } } });
     const panel = await world.webUi().invoke!('room', 'status', []) as { execution: string };
     expect(panel.execution).toContain('S1 已用其他部队行动');

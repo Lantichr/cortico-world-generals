@@ -18,6 +18,7 @@ export interface GeneralsConfigSection {
     persistTaskTransport?: boolean;
     autonomousWithoutTask?: boolean;
     autonomousWhenBlocked?: boolean;
+    blockedAutonomyPercent?: number;
     reportIntervalMs: number;
     minReportIntervalMs?: number;
   };
@@ -33,7 +34,7 @@ export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   evaluation: { ...GENERALS_EVALUATION_DEFAULTS },
   agent: { backend: 'city-half-1', pythonExecutable: 'python', pythonTimeoutMs: 5000,
     decisionBudgetMs: 50, maxSearchNodes: 4000, allowTaskReinforcement: true, persistTaskTransport: true, autonomousWithoutTask: false,
-    autonomousWhenBlocked: false,
+    autonomousWhenBlocked: false, blockedAutonomyPercent: 100,
     reportIntervalMs: 10_000, minReportIntervalMs: 0 },
 };
 
@@ -96,6 +97,10 @@ export const GENERALS_CONFIG_GROUP: ConfigGroup = {
       'worlds.generals.agent.autonomousWhenBlocked': {
         type: 'boolean', title: '任务受阻时允许 S1 自主行动', 'x-hot': false,
         description: '仅 city-half-1。任务受阻时保留目标，允许其他部队在原约束内行动。对实战出兵频率和走向影响较大。默认关闭，重启 World 生效。',
+      },
+      'worlds.generals.agent.blockedAutonomyPercent': {
+        type: 'integer', minimum: 0, maximum: 100, title: '受阻时自主尝试比例（%）', 'x-hot': false,
+        description: '仅对 city-half-1 的受阻自主开关生效。50% 为每两个可尝试的受阻回合放行一次。任务行动与紧急抢占仍优先。默认 100%，重启 World 生效。',
       },
       'worlds.generals.agent.reportIntervalMs': {
         type: 'integer', title: 'S2 战略报告间隔（毫秒）', minimum: 1000, maximum: 300_000, 'x-hot': false,

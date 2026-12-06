@@ -5,12 +5,12 @@ export const STRATEGY_TOOL_DESCRIPTIONS = {
   setIntent: 'Give autonomous S1 a complete replacement goal and hard constraints. Use observed gameId/controlEpoch, increase revision beyond intent.lastRevision, and set basedOnTurn to the facts actually used. expiresTurn is exclusive. constraints is required, including {} when empty. Rejections preserve the active intent. Acceptance registers the intent for subsequent decisions, not completed movement. Read the receipt; continue only to correct an error or check necessary new facts.',
 } as const;
 
-export function strategyToolDescriptions(cityHalf: boolean, autonomousWithoutTask = false, autonomousWhenBlocked = false): Record<keyof typeof STRATEGY_TOOL_DESCRIPTIONS, string> {
+export function strategyToolDescriptions(cityHalf: boolean, autonomousWithoutTask = false, blockedAutonomyPercent = 0): Record<keyof typeof STRATEGY_TOOL_DESCRIPTIONS, string> {
   if (!cityHalf) return STRATEGY_TOOL_DESCRIPTIONS;
   const idle = autonomousWithoutTask ? 'Without an unfinished task, S1 can play autonomously; completed tasks retain their hard constraints.'
     : 'Without an unfinished task, S1 waits.';
-  const blocked = autonomousWhenBlocked
-    ? 'While a task is blocked, S1 can use unassigned forces within its constraints and will retry the task.'
+  const blocked = blockedAutonomyPercent > 0
+    ? `While a task is blocked, S1 can try to use unassigned forces within its constraints on ${blockedAutonomyPercent}% of eligible turns and will retry the task.`
     : 'A blocked task is retried.';
   return {
     ...STRATEGY_TOOL_DESCRIPTIONS,

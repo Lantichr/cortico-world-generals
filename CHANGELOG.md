@@ -4,6 +4,7 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 ## 0.1.0-rc.4
 
+- Add `agent.blockedAutonomyPercent` to pace blocked-turn attempts and report sent moves.
 - Add the opt-in `agent.autonomousWhenBlocked` setting for unassigned S1 forces to act within an active task’s constraints while it is blocked.
 - Add an opt-in `agent.autonomousWithoutTask` setting for Harris to take over between S2 tasks.
 - Default to city-half-1 and the S2-goal/S1-execution workflow; Python 3.10+ is required. Explicit legacy selections remain valid; use the shipped migration to preserve the old default for omitted backend fields.

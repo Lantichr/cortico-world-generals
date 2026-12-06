@@ -52,6 +52,11 @@ export interface AgentOptions {
 export type AgentTaskKind = 'auto' | 'defend' | 'intercept' | 'capture_general' | 'capture_city' | 'gather' | 'expand' | 'scout' | 'wait';
 
 /** Backend-reported execution state, dated by the enclosing decision's observedTurn. */
+export interface BlockedAutonomyCounts {
+  opportunities: number;
+  attempts: number;
+}
+
 export interface AgentExecution {
   mode: string;
   phase: string;
@@ -146,6 +151,8 @@ export interface AgentReport {
   backend?: 'legacy' | 'city-half-1';
   autonomousWithoutTask?: boolean;
   autonomousWhenBlocked?: boolean;
+  blockedAutonomyPercent?: number;
+  blockedAutonomy?: BlockedAutonomyCounts & { sent: number; controlEpoch: number };
   taskExecution?: { allowTaskReinforcement: boolean; persistTaskTransport: boolean };
   method: 'bounded_rule_search' | 'harris_city_half';
   activeIntentRevision: number | null;

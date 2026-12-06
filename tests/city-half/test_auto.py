@@ -158,5 +158,48 @@ class AutonomousWhenBlockedTest(unittest.TestCase):
         self.assertEqual((resumed['move']['from'], resumed['move']['to']), (40, 49))
 
 
+    def test_half_rate_does_not_bank_failed_attempts_or_count_turns_twice(self):
+        sim = board()
+        h = Harness(sim, task_execution={"autonomousWhenBlocked": True, "blockedAutonomyPercent": 50})
+        h.prime()
+        target = goal('capture_city', (4, 5))
+        deny = {'avoidTiles': [{'x':4, 'y':5}], 'reserves': [
+            {'tile': {'x':0, 'y':0}, 'armies':99}, {'tile': {'x':4, 'y':4}, 'armies':99},
+        ]}
+        denied = state(intent(target, constraints=deny))
+        first = h.step(denied)
+        self.assertIsNone(first['move'])
+        self.assertEqual(first['diagnostics']['blockedAutonomy'], {'opportunities':1, 'attempts':0})
+        repeat = h.step(denied)
+        self.assertEqual(repeat['diagnostics']['blockedAutonomy'], first['diagnostics']['blockedAutonomy'])
+        sim.advance()
+        second = h.play(denied)
+        self.assertIsNone(second['move'])
+        self.assertEqual(second['diagnostics']['blockedAutonomy'], {'opportunities':2, 'attempts':1})
+        idle = h.play()
+        self.assertEqual(idle['diagnostics']['blockedAutonomy'], second['diagnostics']['blockedAutonomy'])
+        allowed = state(intent(target, revision=2, constraints={'avoidTiles': deny['avoidTiles']}))
+        third = h.play(allowed)
+        self.assertIsNone(third['move'])
+        self.assertEqual(third['diagnostics']['blockedAutonomy'], {'opportunities':3, 'attempts':1})
+        fourth = h.step(allowed)
+        self.assertIsNotNone(fourth['move'])
+        self.assertEqual(fourth['diagnostics']['blockedAutonomy'], {'opportunities':4, 'attempts':2})
+
+    def test_continuous_blockage_uses_requested_rate(self):
+        for percent, turns in [(0, []), (25, [4, 8]), (75, [2, 3, 4, 6, 7, 8]), (100, list(range(1, 9)))]:
+            with self.subTest(percent=percent):
+                h = Harness(board(), task_execution={"autonomousWhenBlocked": True, "blockedAutonomyPercent": percent})
+                h.prime()
+                blocked = state(intent(goal('capture_city', (4, 5)), constraints={'avoidTiles': [{'x':4, 'y':5}]}))
+                actual = []
+                for opportunity in range(1, 9):
+                    out = h.step(blocked)
+                    if out['diagnostics']['blockedAutonomy']['attempts'] > len(actual):
+                        actual.append(opportunity)
+                    h.sim.advance()
+                self.assertEqual(actual, turns)
+
+
 if __name__ == '__main__':
     unittest.main()
