@@ -8,7 +8,7 @@ import { EXTENSION_API_VERSIONS, parseExtensionManifest } from 'cortico/extensio
 import { checkDescribe } from 'cortico/extensions/describe-export.ts';
 import definition from '../src/index.ts';
 import { GENERALS } from '../src/definition.ts';
-import { GENERALS_CONFIG_GROUP, GENERALS_DEFAULTS } from '../src/config.ts';
+import { GENERALS_DEFAULTS } from '../src/config.ts';
 import { GeneralsWorld } from '../src/world.ts';
 
 const packageDir = fileURLToPath(new URL('../', import.meta.url));
@@ -21,9 +21,11 @@ afterEach(() => { rmSync(scratchDir, { recursive: true, force: true }); });
 describe('Generals extension contract', () => {
   it('declares independent task execution switches in the World configuration', () => {
     const cfg = definition.defaults();
+    const group = new GeneralsWorld(cfg, '', 'UTC').webUi().config!
+      .find((item) => item.id === 'world:generals:city-half-1')!;
     for (const key of ['allowTaskReinforcement', 'persistTaskTransport'] as const) {
       expect(cfg.agent[key]).toBe(GENERALS_DEFAULTS.agent[key]);
-      expect(GENERALS_CONFIG_GROUP.schema.properties![`worlds.generals.agent.${key}`])
+      expect(group.schema.properties[`worlds.generals.agent.${key}`])
         .toMatchObject({ type: 'boolean', 'x-hot': false });
     }
   });

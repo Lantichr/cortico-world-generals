@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GENERALS } from '../src/definition.ts';
-import { GENERALS_CONFIG_GROUP } from '../src/config.ts';
+import { GENERALS_CONFIG_GROUPS } from '../src/config.ts';
 import { GENERALS_EVALUATION_DEFAULTS, parseEvaluationConfig } from '../src/evaluation-config.ts';
 
 describe('World evaluation settings', () => {
@@ -8,7 +8,7 @@ describe('World evaluation settings', () => {
     const first = GENERALS.defaults(), second = GENERALS.defaults();
     first.evaluation!.cycleTimeoutMs++;
     expect(second.evaluation).toEqual(GENERALS_EVALUATION_DEFAULTS);
-    const properties = GENERALS_CONFIG_GROUP.schema.properties!;
+    const properties = GENERALS_CONFIG_GROUPS.find((group) => group.id === 'world:generals:evaluation')!.schema.properties;
     for (const key of Object.keys(GENERALS_EVALUATION_DEFAULTS)) {
       const property = properties[`worlds.generals.evaluation.${key}`] as { description: string };
       expect(property).toBeDefined();

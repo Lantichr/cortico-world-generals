@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import type { World, WorldHost, WorldWebUiDecl, ToolDef, ToolTag } from 'cortico/core/types.ts';
 import { nowIso, nullLogger } from 'cortico/core/util.ts';
-import { GENERALS_CONFIG_GROUP, GENERALS_DEFAULTS, GENERALS_SECRET, type GeneralsConfigSection } from './config.ts';
+import { GENERALS_CONFIG_GROUPS, GENERALS_DEFAULTS, GENERALS_SECRET, type GeneralsConfigSection } from './config.ts';
 import { GeneralsClient } from './client.ts';
 import { GENERALS_ARMY_LIMITS, GeneralsState } from './state.ts';
 import { GENERALS_MOVE_SCHEMA, GENERALS_TILE_SCHEMA, describeFilteredRoutes, parseMove, parseMoves, parsePath, parseTiles, type Move } from './moves.ts';
@@ -157,7 +157,7 @@ export class GeneralsWorld implements World {
         ...(status.roomUrl ? [{ label: '真人加入房间', href: status.roomUrl }] : [])],
       panels: [{ id: 'room', title: '加入房间' }],
       invoke: (panel, method, args) => this.invokePanel(panel, method, args),
-      config: [GENERALS_CONFIG_GROUP],
+      config: GENERALS_CONFIG_GROUPS,
       promptDocs: [{ key: 'worlds.generals.envPrompt', title: 'Generals · 环境提示词', description: 'Bot Server 的观测、战争迷雾与移动回执契约。', path: fileURLToPath(new URL('./ENV_PROMPT.md', import.meta.url)), role: 'envPrompt' }],
     };
   }

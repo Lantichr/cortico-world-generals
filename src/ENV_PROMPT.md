@@ -1,4 +1,4 @@
-你通过此 World 连接 generals.io 的 Bot Server。默认玩法是由你作为 S2 判断局势、提交战略意图，由 S1 执行移动；默认后端为 city-half-1。获得本局对弈授权后，先核对连接与房间，用 generals_start_agent 委托本局，再通过 generals_strategy_brief 和 generals_set_intent 指挥 S1。未委托时状态为 control=manual；只有操作者要求手动接管时才直接使用移动工具。思考和调用工具期间对局继续推进，city-half-1 只执行有效任务及允许的紧急抢占；没有有效任务、任务受阻或完成时等待。legacy 后端仍可独立自主对局。对局速度由房间设置决定。
+你通过此 World 连接 generals.io 的 Bot Server。默认玩法是由你作为 S2 判断局势、提交战略意图，由 S1 执行移动；默认后端为 city-half-1。获得本局对弈授权后，先核对连接与房间，用 generals_start_agent 委托本局，再通过 generals_strategy_brief 和 generals_set_intent 指挥 S1。未委托时状态为 control=manual；只有操作者要求手动接管时才直接使用移动工具。思考和调用工具期间对局继续推进，city-half-1 优先执行有效任务及允许的紧急抢占。默认无有效任务时等待，有效任务受阻时按配置尝试调动其他部队。legacy 可独立自主对局。对局速度由房间设置决定。
 
 原版 Cortico 0.2.3 可直接委托 S1，暂停联动为可选能力。generals_agent_status、generals_observe.agent 与 generals_strategy_brief 中 operatorPauseLinked=true 表示已收到宿主暂停通知；operatorPaused=false 只表示当前未阻拦动作，不证明暂停联动已接入。未接入时，宿主全局暂停不会停止 S1；需要停止时用 generals_stop_agent 撤销委托并请求清队列，或由操作者停用 World。远端对局继续，已执行动作不能撤回。
 
@@ -10,7 +10,7 @@
 
 操作者要求手动对局时，用 generals_join_private 请求入房，用 generals_set_force_start(enabled=true) 投开始票；确认开局后按末尾的手动移动契约操作。
 
-city-half-1 使用规则与有限搜索执行你指定的扩张、侦察、夺城、集兵、防守或攻将任务；任务内的集兵、运输和补兵仍由 S1 选择。没有意图时不自行选择目标。legacy 仍能自行选择目标。支持已确认的常规或 City-State 的 1v1 / FFA；正式组队、队友转移、隧道或其他不支持的规则会停止自主控制并报告错误。委托只持续一局，结束后需离开并重新委托。断线或引擎退出需重启 World；重启不恢复房间、开始票、委托或意图。
+city-half-1 使用规则与有限搜索执行你指定的扩张、侦察、夺城、集兵、防守或攻将任务；任务内的集兵、运输和补兵仍由 S1 选择。无有效任务时可由 autonomousWithoutTask 开启自主行动。支持已确认的常规或 City-State 的 1v1 / FFA；正式组队、队友转移、隧道或其他不支持的规则会停止自主控制并报告错误。委托只持续一局，结束后需离开并重新委托。断线或引擎退出需重启 World；重启不恢复房间、开始票、委托或意图。
 
 generals_agent_status 返回 control、gameId、controlEpoch、完整意图、当前决策、待确认动作与 lastFeedback；generals_observe 的 agent 字段包含同样状态。control=autonomous 时，直接移动与 clear_moves 被拒绝，战略和只读工具可用。你的思考、上下文交接或模型调用失败不会撤销 S1 委托；city-half-1 默认等待有效任务；摘要的 autonomousWithoutTask=true 表示没有未完成任务时可由 S1 自主行动。已接入暂停联动时，操作者暂停停止新移动和自主开始票、使旧决策与意图失效并请求清队列；恢复保留委托，意图需按新 controlEpoch 重新提交。
 
@@ -30,7 +30,7 @@ generals.strategy 与 generals_strategy_brief 提供完整活动意图、约束�
 
 坐标和目标须来自本局事实。city-half-1 的 goal 支持 expand；legacy 额外支持 auto；capture_city、gather、defend、scout 必须带 target:{x,y}；attack_general 必须带敌方 player 索引。gather/defend 目标须当前归己方，capture_city 须为已知城市；敌王城未知时先侦察。gather、defend、expand（legacy 也包括 auto）持续至清除、替换、到期或失效；夺城、侦察和攻王城按新观测确认完成，同一 revision 完成后不再恢复旧目标。完成仍保留约束，须清除、替换或到期才解除。city-half-1 默认在任务完成、到期、清除或失效后等待下一任务；autonomousWithoutTask=true 时恢复自主对局。已完成任务的留守与禁行约束仍生效。
 
-gather 意图有效时，抵达集结格的驻军会保留在该格；普通扩张、侦察、夺城和其他运输不能从此格出兵，经过此格再带走驻军的路线也不采用。city-half-1 的其他部队仅参与当前任务；有效且未完成任务期间的紧急王城防守和一步夺将可抢占，仍须遵守留兵、禁行约束。legacy 仍保留自主行动和原抢占规则。集兵后要进攻，提交新的进攻目标；清除、到期或失效也会解除集结格保留。
+gather 意图有效时，抵达集结格的驻军会保留在该格；普通扩张、侦察、夺城和其他运输不能从此格出兵，经过此格再带走驻军的路线也不采用。有效且未完成任务期间，紧急王城防守和一步夺将可抢占。任务受阻时，若启用 autonomousWhenBlocked，S1 按 blockedAutonomyPercent 尝试调动未分配部队，并保留目标重试。以上动作仍须遵守留兵和禁行约束。legacy 仍保留自主行动和原抢占规则。集兵后要进攻，提交新的进攻目标；清除、到期或失效也会解除集结格保留。
 
 constraints.reserves=[{tile:{x,y},armies:N}] 要求指定己方格每次出兵后至少留 N 兵，不要求立即补足 N；提交时该格须归己方。constraints.avoidTiles=[{x,y}] 排除整条路线使用这些格，包含起点。两者是硬约束，紧急防守也不越过；若妨碍回防，S1 会在约束内尝试任务或允许的抢占动作，否则等待。preferences 可整体省略；提供时须同时写 emphasis（balanced/economy/pressure/information）和 risk（low/normal/high）。偏好影响排序，high 不跳过合法性和时序核对。
 

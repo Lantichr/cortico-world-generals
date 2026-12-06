@@ -17,6 +17,9 @@ All keys below are relative to `worlds.generals` in the deployment's `config.jso
 | `viewer.enabled` | `true` | Start the loopback read-only viewer. |
 | `viewer.port` | `0` | Automatic local port; a nonzero value requests that fixed port. |
 | `agent.backend` | `city-half-1` | Select `legacy` or the Python `city-half-1` policy. |
+| `agent.blockedAutonomyPercent` | `25` | Fraction of eligible blocked turns on which city-half-1 may attempt an autonomous move. |
+| `agent.autonomousWhenBlocked` | `true` | Keep a blocked task and allow city-half-1 to act with unassigned forces within its constraints. |
+| `agent.autonomousWithoutTask` | `false` | Let city-half-1 choose actions when no unfinished valid task exists. |
 | `agent.pythonExecutable` | `python` | Python 3.10+ executable for city-half-1, with no shell arguments. |
 | `agent.pythonTimeoutMs` | `5000` | city-half-1 request deadline, including initialization. |
 | `agent.decisionBudgetMs` | `50` | Cooperative search time budget for each legacy decision, in milliseconds. |

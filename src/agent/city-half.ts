@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { GeneralsConfigSection } from '../config.ts';
+import { GENERALS_DEFAULTS, type GeneralsConfigSection } from '../config.ts';
 import type { AgentDecision, AgentObservation, AgentTaskKind, BlockedAutonomyCounts, StrategyIntentState } from './contracts.ts';
 import type { StrategyFeedback } from './strategy.ts';
 import { PythonChannel } from './python-channel.ts';
@@ -66,8 +66,8 @@ export class CityHalfAgent {
           allowTaskReinforcement: this.options.allowTaskReinforcement ?? true,
           persistTaskTransport: this.options.persistTaskTransport ?? true,
           autonomousWithoutTask: this.options.autonomousWithoutTask ?? false,
-          autonomousWhenBlocked: this.options.autonomousWhenBlocked ?? false,
-          blockedAutonomyPercent: this.options.blockedAutonomyPercent ?? 100,
+          autonomousWhenBlocked: this.options.autonomousWhenBlocked ?? GENERALS_DEFAULTS.agent.autonomousWhenBlocked,
+          blockedAutonomyPercent: this.options.blockedAutonomyPercent ?? GENERALS_DEFAULTS.agent.blockedAutonomyPercent,
         },
         swamps: observation.swamps ?? [], deserts: observation.deserts ?? [],
         modifiers: observation.modifiers ?? [] });

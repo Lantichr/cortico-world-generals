@@ -39,9 +39,9 @@ an unfinished task, S1 waits by default. Set `worlds.generals.agent.autonomousWi
 to `true` and restart the World to let Harris play during that time. A blocked task retains
 its target and retries on later observations. `worlds.generals.agent.autonomousWhenBlocked`
 allows S1 to use unassigned forces within the active intent's constraints on a blocked turn.
-It defaults to `false`. With the switch enabled, `agent.blockedAutonomyPercent` is an integer
-percentage from 0 to 100, defaulting to 100. At 50, every second eligible blocked turn
-allows one attempt. A turn must have an unfinished blocked task with no pending move.
+This switch defaults to `true` and is independent of `autonomousWithoutTask`. With the
+switch enabled, `agent.blockedAutonomyPercent` accepts integers from 0 to 100. The default
+of 25 allows one attempt every four eligible blocked turns. A turn must have an unfinished blocked task with no pending move.
 An attempt expires on that turn even if there is no legal move. Restart the World to apply
 both settings. `generals_agent_status.blockedAutonomy` reports evaluated opportunities,
 attempts and moves sent for its control epoch.
@@ -112,7 +112,7 @@ rc.4 默认使用 `city-half-1`；显式配置的 legacy 保留。重启 World �
 旧配置未指定 backend 时也使用新默认值；若需保留旧策略，在升级前运行不带后端标记的迁移命令，
 将旧默认值写为显式 legacy；`--legacy` 可显式切回旧后端。
 
-S2 使用六种具体目标，拒绝 `auto`。默认无任务、完成、清除或到期后等待新任务。开启 `worlds.generals.agent.autonomousWithoutTask` 并重启 World 后，这些情况下由 Harris 自主行动。已完成任务的禁行和留守约束仍有效，直到替换、清除或到期。受阻任务继续重试。开启 `worlds.generals.agent.autonomousWhenBlocked` 后，S1 可在受阻回合使用未分配给任务的兵力，遵守原留守和禁行约束。这个独立开关默认关闭，重启 World 生效，对实战出兵频率和走向影响较大。`blocked_autonomous` 表示本回合选择了这种动作。开关启用后可用 `agent.blockedAutonomyPercent` 调整频率（整数 0–100，默认 100）。50 代表每两个可尝试的受阻回合放行一次。当回合没有合法动作时，不保留这次机会。`generals_agent_status.blockedAutonomy` 按控制轮次记录机会、尝试和实际发送步数。
+S2 使用六种具体目标，拒绝 `auto`。默认无任务、完成、清除或到期后等待新任务。开启 `worlds.generals.agent.autonomousWithoutTask` 并重启 World 后，这些情况下由 Harris 自主行动。已完成任务的禁行和留守约束仍有效，直到替换、清除或到期。受阻任务继续重试。开启 `worlds.generals.agent.autonomousWhenBlocked` 后，S1 可在受阻回合使用未分配给任务的兵力，遵守原留守和禁行约束。这个开关与无任务自主独立，默认开启，重启 World 生效。`blocked_autonomous` 表示本回合选择了这种动作。开关启用后可用 `agent.blockedAutonomyPercent` 调整频率（整数 0–100，默认 25）。25 代表每四个符合条件的受阻回合放行一次。当回合没有合法动作时，不保留这次机会。`generals_agent_status.blockedAutonomy` 按控制轮次记录机会、尝试和实际发送步数。
 紧急防守可抢占任务，但不能静默违反留守和禁行约束。进程出错或超时会停止 S1 并报告错误。
 搜索预算配置只影响 legacy；`pythonTimeoutMs` 是请求超时，不是搜索强度。停止、换局、断线和
 宿主提供的暂停通知都会结束当前 Python 实例。未接入暂停联动时，全局暂停仍不会停止 S1。
