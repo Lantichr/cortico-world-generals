@@ -93,6 +93,23 @@ describe('GeneralsWorld with a local protocol server', () => {
     return texts;
   }
 
+  it.each([
+    { configured: ' Human ', names: ['[Bot] Fixture', 'Other', 'Human'], match: { playerIndex: 2, username: 'Human' } },
+    { configured: 'Human', names: ['[Bot] Fixture', 'human'], match: null },
+    { configured: 'Human', names: ['[Bot] Fixture', 'Human', 'Human'], match: null },
+    { configured: '[Bot] Fixture', names: ['[Bot] Fixture', 'Other'], match: null },
+  ])('identifies the configured human only when the current roster is unambiguous ($configured, $names)', async ({ configured, names, match }) => {
+    await world.stop();
+    const port = (server.address() as AddressInfo).port;
+    world = new GeneralsWorld({ ...GENERALS_DEFAULTS, humanPlayerUsername: configured,
+      serverUrl: `ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket` }, 'private-fixture-id', 'UTC');
+    await world.start(host);
+    await startGame({ usernames: names });
+    const start = store.range({ source: 'generals' }).find(event => event.type === 'generals.start');
+    expect(start?.meta?.humanPlayer).toEqual(match);
+    expect(JSON.parse(await call('observe') as string).humanPlayer).toEqual(match);
+  });
+
   it('displays only current visible armies and tracks the submitted cursor and pending arrows', async () => {
     const viewerUrl = world.webUi().links!.find((link) => link.label === '对局画面')!.href;
     const display = async () => (await (await fetch(new URL('/api/state', viewerUrl))).json()) as GeneralsViewerSnapshot;

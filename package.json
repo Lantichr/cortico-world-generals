@@ -2,7 +2,7 @@
   "name": "cortico-world-generals",
   "version": "0.1.0-rc.5",
   "type": "module",
-  "description": "Generals.io Bot Server World for Cortico with map tools, tactical play and a local viewer",
+  "description": "Play the online real-time strategy game generals.io with Coo. Expand your territory through the fog of war, build up your army, and capture the opposing general!",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -32,10 +32,10 @@
     "tags": ["game", "high-cost", "internet", "external-setup"],
     "locales": {
       "zh": {
-        "description": "在 generals.io 的 Bot Server 私房和 Coopanion 对弈。首次使用时，在 Generals 的「加入房间」面板生成或保存 Bot ID，再注册新账号的公开用户名。默认 city-half-1 需要自行安装 Python 3.10+，并建议使用响应快的模型。legacy 可独立对弈，无需 Python。"
+        "description": "和 Coo 一起玩在线即时战略游戏 generals.io，在战争迷雾中扩张领地、积累兵力，攻占对手“将军”！"
       },
       "en": {
-        "description": "Play against Coopanion in a private generals.io Bot Server room. In the Generals room panel, generate or save a Bot ID, then register a public username for a new account. Install Python 3.10+ separately for the default city-half-1 backend and use a fast model. The legacy backend can play without Python."
+        "description": "Play the online real-time strategy game generals.io with Coo. Expand your territory through the fog of war, build up your army, and capture the opposing general!"
       }
     },
     "describe": "describe.json",

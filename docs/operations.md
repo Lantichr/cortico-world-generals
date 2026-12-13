@@ -11,6 +11,7 @@ All keys below are relative to `worlds.generals` in the deployment's `config.jso
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Mount this World. |
+| `humanPlayerUsername` | empty | Optional public human player name for matching the current roster. |
 | `serverUrl` | `wss://botws.generals.io/socket.io/?EIO=4&transport=websocket` | Engine.IO 4 WebSocket endpoint. |
 | `connectTimeoutMs` | `15000` | Connection timeout, in milliseconds. |
 | `snapshotIntervalMs` | `2000` | Minimum interval between map events; observations still read every received frame. |
@@ -99,4 +100,4 @@ Disconnects, malformed transport/map data and engine exits require restarting th
 
 [`src/ENV_PROMPT.md`](../src/ENV_PROMPT.md) is declared as an environment template. The host can use a bot package or deployment override at `worlds/generals/ENV_PROMPT.md`. Overrides replace the template, so retain the tool contracts and fact boundaries when editing. Follow the host Persona's prefix-reload procedure after changing a system prefix that was already loaded.
 
-The template contains game mechanics, optional strategic advice, observation semantics, delegation and manual-tool use. Streaming wording is an [optional addition](../examples/streaming-commentary.md). Neither the World nor that example supplies a persona or an output channel.
+The template contains game mechanics, optional strategic advice, observation semantics, delegation and manual-tool use. The [conversation guidance](../src/ENV_PROMPT.md#对局交流) also covers player names and when to review blocked autonomy. Neither the World nor that example supplies a persona or an output channel.

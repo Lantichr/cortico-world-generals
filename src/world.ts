@@ -533,7 +533,8 @@ export class GeneralsWorld implements World {
       this.executor.reset();
       this.lastAfkWarning = null;
       this.scoreWarnAfk = false;
-      this.emit('start', data);
+      const humanPlayer = this.humanPlayer();
+      this.emit('start', { ...data, humanPlayer });
     } else if (name === 'game_update') {
       if (this.phase !== 'playing' || !this.state) return;
       const data = this.object(args[0]);
@@ -570,7 +571,8 @@ export class GeneralsWorld implements World {
       this.pendingAction = null;
       this.resetAgent();
       this.revision++;
-      this.emit('result', { outcome: this.phase, data: args[0] ?? null, view: this.mapView(false) });
+      this.emit('result', { outcome: this.phase, data: args[0] ?? null, view: this.mapView(false),
+        ...(this.blockedAutonomy ? { blockedAutonomyPercent: this.blockedAutonomyPercent(), blockedAutonomy: this.blockedAutonomy } : {}) });
       this.reportAgent(true);
     } else if (name === 'queue_update') {
       if (this.room) {
@@ -612,6 +614,15 @@ export class GeneralsWorld implements World {
     return value as Record<string, unknown>;
   }
 
+  private humanPlayer(): { playerIndex: number; username: string } | null {
+    const username = this.cfg.humanPlayerUsername?.trim();
+    const names = this.state?.start.usernames;
+    if (!username || !Array.isArray(names)) return null;
+    const playerIndex = names.indexOf(username);
+    if (playerIndex < 0 || playerIndex === this.state?.playerIndex || playerIndex !== names.lastIndexOf(username)) return null;
+    return { playerIndex, username };
+  }
+
   private observation(compact: boolean): Record<string, unknown> {
     const roomGuide = this.roomGuide();
     return {
@@ -620,6 +631,7 @@ export class GeneralsWorld implements World {
         backendCheck: this.backendCheck, ...(roomGuide ? { roomGuide } : {}) } } : {}),
       afk: { warnAfk: this.scoreWarnAfk, lastWarning: this.lastAfkWarning, lastMove: this.executor.lastMove },
       agent: this.agentStatus(),
+      ...(this.state ? { humanPlayer: this.humanPlayer() } : {}),
       moveProgress: this.moveProgress(), view: this.mapView(compact),
     };
   }

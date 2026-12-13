@@ -4,6 +4,8 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 ## 0.1.0-rc.5
 
+- Update the market introduction and add play conversation guidance, optional player name matching, and a post-game report for reviewing blocked autonomy.
+
 - Add the extra setup tag and bilingual market descriptions for username and Python setup.
 - Show first-use guidance in the room panel and support asking the model to register a public username.
 - After username registration, offer the player site, the room URL template and a suggested room link.

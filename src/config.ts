@@ -4,6 +4,7 @@ import { GENERALS_EVALUATION_DEFAULTS, GENERALS_EVALUATION_LIMITS, type Generals
 export interface GeneralsConfigSection {
   enabled: boolean;
   serverUrl: string;
+  humanPlayerUsername?: string;
   connectTimeoutMs: number;
   snapshotIntervalMs: number;
   viewer: { enabled: boolean; port: number };
@@ -28,6 +29,7 @@ export const GENERALS_SECRET = 'CORTICO_GENERALS_USER_ID';
 export const GENERALS_DEFAULTS: GeneralsConfigSection = {
   enabled: false,
   serverUrl: 'wss://botws.generals.io/socket.io/?EIO=4&transport=websocket',
+  humanPlayerUsername: '',
   connectTimeoutMs: 15_000,
   snapshotIntervalMs: 2000,
   viewer: { enabled: true, port: 0 },
@@ -51,6 +53,10 @@ export const GENERALS_CONFIG_GROUPS: ConfigGroup[] = [
         'worlds.generals.serverUrl': {
           type: 'string', title: 'WebSocket 地址', 'x-hot': false,
           description: 'Engine.IO 4、Socket.IO 默认命名空间；重启 World 生效。',
+        },
+        'worlds.generals.humanPlayerUsername': {
+          type: 'string', title: '你的公开玩家名', 'x-hot': false,
+          description: '可留空。填写你在 generals.io 使用的真人玩家名，用于在每局名单里识别你。',
         },
         'worlds.generals.connectTimeoutMs': {
           type: 'integer', title: '连接超时', minimum: 100, maximum: 120_000, 'x-hot': false,
