@@ -4,6 +4,7 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 ## 0.1.0-rc.5
 
+- Include four screenshots of the Bot Server and a match with Coo in the market listing and READMEs.
 - Update the market introduction and add play conversation guidance, optional player name matching, and a post-game report for reviewing blocked autonomy.
 
 - Add the extra setup tag and bilingual market descriptions for username and Python setup.

@@ -10,6 +10,16 @@ Owner: [`src/definition.ts`](src/definition.ts)、[`src/config.ts`](src/config.t
 
 连接兼容的本机服务器时，将 `worlds.generals.serverUrl` 设为它的 Engine.IO 4 WebSocket 地址，例如 `ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket`，再重启 World。本机地址的入房回执使用同地址的 HTTP 网页。仍需核对服务器支持的规则和大厅确认；连接成功不代表已经入房。
 
+## 对局截图
+
+| Bot Server 首页 | 第 163 回合 |
+| --- | --- |
+| ![Bot Server 首页](assets/screenshots/bot-server.png) | ![第 163 回合](assets/screenshots/turn-163.png) |
+
+| 第 440 回合与 Coo 的互动 | 对局结束 |
+| --- | --- |
+| ![第 440 回合与 Coo 的互动](assets/screenshots/turn-440.png) | ![对局结束](assets/screenshots/game-over.png) |
+
 ## 运行条件
 
 - 支持 World API 6 的 Cortico 宿主，Node.js 22.15 或更新版本。

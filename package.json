@@ -29,6 +29,12 @@
     "api": 6,
     "displayName": "Generals",
     "icon": "assets/icon.webp",
+    "screenshots": [
+      "assets/screenshots/bot-server.png",
+      "assets/screenshots/turn-163.png",
+      "assets/screenshots/turn-440.png",
+      "assets/screenshots/game-over.png"
+    ],
     "tags": ["game", "high-cost", "internet", "external-setup"],
     "locales": {
       "zh": {
@@ -44,6 +50,7 @@
   },
   "files": [
     "assets/icon.webp",
+    "assets/screenshots",
     "src",
     "docs",
     "examples",

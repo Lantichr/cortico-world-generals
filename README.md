@@ -10,6 +10,16 @@ This release candidate targets **World API 6**, tested with Cortico SDK 0.2.3. M
 
 For a compatible local server, set `worlds.generals.serverUrl` to its Engine.IO 4 WebSocket endpoint, such as `ws://127.0.0.1:3090/socket.io/?EIO=4&transport=websocket`, and restart the World. Room receipts use the server's HTTP origin for local addresses. Supported rules and server admission still require verification on that server; an established connection alone does not confirm admission.
 
+## Screenshots
+
+| Bot Server home | Turn 163 |
+| --- | --- |
+| ![Bot Server home](assets/screenshots/bot-server.png) | ![Turn 163](assets/screenshots/turn-163.png) |
+
+| Turn 440 with Coo | Game over |
+| --- | --- |
+| ![Turn 440 with Coo](assets/screenshots/turn-440.png) | ![Game over](assets/screenshots/game-over.png) |
+
 ## Requirements
 
 - A Cortico host supporting World API 6, with Node.js 22.15 or later.
