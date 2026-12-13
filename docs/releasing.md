@@ -4,7 +4,7 @@ Owner: [`package.json`](../package.json), [CI](../.github/workflows/ci.yml), [pu
 
 The package is `cortico-world-generals`; the source repository is
 [`Lantichr/cortico-world-generals`](https://github.com/Lantichr/cortico-world-generals).
-The current candidate is `0.1.0-rc.4`, prepared for the `next` dist-tag. It targets World API 6
+The current candidate is `0.1.0-rc.5`, prepared for the `next` dist-tag. It targets World API 6
 and the tested Cortico SDK `0.2.3`. S1 runs on the unmodified host. The included
 [pause-hook patch](host-compatibility.md) optionally links global pause to S1; without it,
 global pause leaves S1 running. Release notes must retain this operating limit.
@@ -74,7 +74,7 @@ stored by this repository.
 ## Subsequent releases
 
 Update `package.json` and the lockfile, run the checks and commit the change. Create a GitHub
-Release whose tag is exactly `v<package.json version>`, such as `v0.1.0-rc.4`. Publishing the
+Release whose tag is exactly `v<package.json version>`, such as `v0.1.0-rc.5`. Publishing the
 Release starts `publish.yml`; it checks the version, tests, types, package and host patch before
 publishing with npm provenance after environment approval.
 

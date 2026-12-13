@@ -206,6 +206,8 @@ describe('GeneralsWorld with a local protocol server', () => {
     try {
       expect(panel.doc.body.textContent).toContain('未配置 Bot ID');
       expect(panel.doc.body.textContent).toContain(GENERALS_SECRET);
+      const pythonHint = [...panel.doc.querySelectorAll('p')].find(p => p.textContent?.includes('Python 3.10+'));
+      expect(pythonHint?.hidden).toBe(false);
       expect([...panel.doc.querySelectorAll('button')].every((button: any) => button.disabled)).toBe(true);
     } finally { panel.close(); }
   });
@@ -250,6 +252,8 @@ describe('GeneralsWorld with a local protocol server', () => {
     const view = await mountRoomPanel();
     const panel = () => world.webUi().invoke!('room', 'status', []) as Promise<any>;
     try {
+      const chatHint = [...view.doc.querySelectorAll('p')].find(p => p.textContent?.includes('帮我把 Generals 的公开用户名'));
+      expect(chatHint?.hidden).toBe(false);
       const input = view.doc.querySelector('input[name=username]');
       input.value = 'Fixture';
       input.closest('form').dispatchEvent(new view.window.Event('submit', { cancelable: true }));

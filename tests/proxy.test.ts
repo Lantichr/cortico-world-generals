@@ -106,13 +106,16 @@ async function assembled(pythonExecutable = GENERALS_DEFAULTS.agent.pythonExecut
   const panel = (method: string, args: unknown[] = []) => current().webUi!().invoke!('room', method, args);
   const status = () => panel('status') as Promise<GeneralsOnboardingState>;
   const eventsSent = () => fixtureWorld.packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2)));
-  return { ...fixtureWorld, assembly, panel, status, eventsSent };
+  const call = (verb: string, args: Record<string, unknown> = {}) => current().tools()
+    .find(tool => tool.name === `generals_${verb}`)!.handler(args, { ...context, role: 'main' });
+  return { ...fixtureWorld, assembly, panel, status, eventsSent, call };
 }
 
 describe('GeneralsWorldProxy with a real engine and local protocol server', () => {
   it('creates a private ID through the host and registers a public name before joining', async () => {
     const f = await assembled();
     expect(await f.status()).toMatchObject({ canSaveAccount: true, canJoin: false });
+    expect(JSON.parse(await f.call('observe') as string).setup).toMatchObject({ accountConfigured: false, usernameRegistration: 'unknown' });
     expect(f.peers).toHaveLength(0);
     await expect(f.panel('save_account', ['bad\nvalue'])).rejects.toThrow('Bot ID');
     await f.panel('create_account');
@@ -120,13 +123,16 @@ describe('GeneralsWorldProxy with a real engine and local protocol server', () =
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(readFileSync(join(f.dir, '.env'), 'utf8')).toContain(GENERALS_SECRET + '=' + id);
     await expect(f.panel('save_account', ['another-id'])).rejects.toThrow('已配置');
-    await f.panel('register_username', ['New Player']);
+    expect(JSON.parse(await f.call('set_username', { username: '[Bot] New Player' }) as string))
+      .toMatchObject({ sent: 'set_username' });
+    expect(JSON.parse(await f.call('observe') as string).setup).toMatchObject({ accountConfigured: true, usernameRegistration: 'requested' });
     expect(await f.status()).toMatchObject({ canSaveAccount: false, canSetUsername: false, canJoin: false });
     await waitFor(() => f.eventsSent().some(p => p[0] === 'set_username'));
     expect(f.eventsSent()).toContainEqual(['set_username', id, '[Bot] New Player']);
     f.send('error_set_username', '');
     await waitFor(async () => (await f.status()).canJoin);
     expect(await f.status()).toMatchObject({ account: '用户名注册已确认', backendCheck: 'ready', modelName: 'fixture' });
+    expect(JSON.parse(await f.call('observe') as string).setup).toMatchObject({ usernameRegistration: 'confirmed' });
     expect(JSON.stringify(await f.status())).not.toContain(id);
     await f.panel('join', ['new-player']);
     await expect(f.panel('vote')).rejects.toThrow('大厅确认');
@@ -457,10 +463,12 @@ describe('GeneralsWorldProxy with a real engine and local protocol server', () =
     }
   });
 
-  it('keeps an unconfigured engine offline and returns a failed tool result', async () => {
+  it('reports missing account setup without connecting or registering a username', async () => {
     const f = await fixture({ userId: '' });
+    expect(JSON.parse(await f.call('observe') as string)).toMatchObject({ connected: false, setup: { accountConfigured: false } });
+    expect(await f.call('set_username', { username: '[Bot] Fixture' }))
+      .toMatchObject({ failed: true, text: expect.stringContaining(GENERALS_SECRET) });
     expect(f.peers).toHaveLength(0);
-    expect(await f.call('observe')).toMatchObject({ failed: true, text: expect.stringContaining('CORTICO_GENERALS_USER_ID') });
     expect(f.proxy.webUi().lamps?.[0]).toMatchObject({ state: 'offline' });
   });
 

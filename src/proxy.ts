@@ -89,7 +89,7 @@ export class GeneralsWorldProxy implements World {
     const canSaveAccount = Boolean(this.setup?.storeSecret && !this.setup.secret(GENERALS_SECRET) && !this.updatingSetup);
     return {
       ...status,
-      ...(canSaveAccount ? { nextStep: '生成新 Bot ID，或保存已有账号的 Bot ID。' } : {}),
+      ...(canSaveAccount ? { nextStep: '新账号先生成 Bot ID，再注册公开用户名。已有账号可保存原 Bot ID。' } : {}),
       ...(!this.ready && (this.host || this.engineError) ? { phaseLabel: '引擎不可用', nextStep: '重启 World 恢复连接。',
         error: this.engineError } : {}),
       canSaveAccount,

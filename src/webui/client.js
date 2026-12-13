@@ -23,6 +23,8 @@ async function mount(ctx) {
   const nextStep = doc.createElement('p');
   nextStep.setAttribute('role', 'status');
   const modelHint = doc.createElement('p');
+  const pythonHint = doc.createElement('p');
+  pythonHint.textContent = '默认后端需要 Python 3.10+，扩展市场只安装 World。请自行安装 Python，或在启动检查失败后切换到无需 Python 的 legacy。';
   const accountForm = doc.createElement('form');
   const accountLabel = doc.createElement('label');
   accountLabel.textContent = '已有账号的私有 Bot ID';
@@ -51,6 +53,8 @@ async function mount(ctx) {
   register.type = 'submit';
   register.textContent = '注册用户名';
   nameForm.append(nameLabel, register);
+  const chatHint = doc.createElement('p');
+  chatHint.textContent = '也可以在对话里说「帮我把 Generals 的公开用户名设为 MyName」。';
   const backendActions = doc.createElement('div');
   backendActions.className = 'generals-room-actions';
   const installPython = doc.createElement('a');
@@ -99,7 +103,7 @@ async function mount(ctx) {
     link.hidden = true;
   }
   actions.append(vote, copy, roomLink, viewerLink);
-  container.append(states, nextStep, accountForm, nameForm, backendActions, modelHint, form, actions, error);
+  container.append(states, nextStep, accountForm, nameForm, chatHint, pythonHint, backendActions, modelHint, form, actions, error);
   ctx.root.append(container);
   /** @type {GeneralsOnboardingState | null} */
   let state = null;
@@ -127,7 +131,8 @@ async function mount(ctx) {
       }
     }
     accountForm.hidden = !state?.canSaveAccount;
-    nameForm.hidden = !state?.canSetUsername;
+    nameForm.hidden = chatHint.hidden = !state?.canSetUsername;
+    pythonHint.hidden = !state || state.backendCheck === 'ready' || state.backendCheck === 'not-required';
     backendActions.hidden = state?.backendCheck !== 'failed';
     useLegacy.hidden = !state?.canUseLegacy;
     accountInput.disabled = saveAccount.disabled = createAccount.disabled = busy || !state?.canSaveAccount;

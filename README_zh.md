@@ -31,6 +31,8 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 ## 第一局
 
+扩展市场会安装 World 及其 Python 后端源码。使用默认后端前请自行安装 Python 3.10+，或在启动检查失败后从房间面板切换到 legacy。生成或保存 Bot ID 后，也可以直接在对话里说「帮我把 Generals 的公开用户名设为 MyName」。
+
 建议使用响应快的模型担任 S2。等待模型下达任务时，对局仍在继续。频繁上报战况会增加模型用量。
 
 1. 在宿主启用 Generals，打开 World 页的「加入房间」。保存已有账号的私有 Bot ID，或为新账号生成一个。宿主将它保存为 CORTICO_GENERALS_USER_ID，并重启已启用的 World。不要向他人分享 Bot ID。
@@ -118,7 +120,7 @@ pnpm check:host-patch
 
 测试使用本地 WebSocket/HTTP 服务、真实引擎子进程和确定性离线裁判，不需要账号，不启动真实 bot，也不连接外部网络。裁判对手为脚本规则，对其结果不能等同于真人实力。
 
-npm 包直接包含 TypeScript 源码与本机画面资源。`0.1.0-rc.4` 使用 `next` 发布标签，本地检查不执行发布。
+npm 包直接包含 TypeScript 源码与本机画面资源。`0.1.0-rc.5` 使用 `next` 发布标签，本地检查不执行发布。
 
 Git 仓还提供独立的[本机游戏服务器](tools/local-server/README.md)，含玩家页面、展示画面、磁盘复盘、
 固定场景和 RPC 赛事。需单独安装依赖并准备固定引擎缓存；它不进入 World 的 npm 包。

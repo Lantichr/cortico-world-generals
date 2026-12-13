@@ -31,6 +31,8 @@ Before publication, clone this repository, run `pnpm install`, and select its di
 
 ## First game
 
+The market installs the World and its Python backend source. Install Python 3.10+ separately for the default backend, or switch to legacy from the room panel after a failed check. After generating or saving a Bot ID, you can ask in chat to register your Generals public username.
+
 Choose a fast-response model for S2. The game keeps running while the model decides what to do, and frequent reports can increase token use.
 
 1. Enable Generals in the host and open **加入房间** on its World page. Save an existing private Bot ID or generate one for a new account. The host stores it as CORTICO_GENERALS_USER_ID and restarts the enabled World. Keep the ID private.
@@ -117,7 +119,7 @@ pnpm check:host-patch
 
 Tests use local WebSocket/HTTP servers, an engine child process and a deterministic arena. They require no account, real bot or external network. The arena uses scripted opponents; its results do not measure strength against human players.
 
-The npm package ships TypeScript source and local viewer assets. Version `0.1.0-rc.4` is intended for the `next` dist-tag. Publishing is performed separately from local checks.
+The npm package ships TypeScript source and local viewer assets. Version `0.1.0-rc.5` is intended for the `next` dist-tag. Publishing is performed separately from local checks.
 
 The Git repository also contains an independent [loopback game server](tools/local-server/README.md)
 with a player UI, viewer, replay journals, fixed scenarios and RPC tournaments. Install and prepare

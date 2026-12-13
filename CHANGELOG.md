@@ -2,6 +2,11 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 # Changelog
 
+## 0.1.0-rc.5
+
+- Add the extra setup tag and bilingual market descriptions for username and Python setup.
+- Show first-use guidance in the room panel and support asking the model to register a public username.
+
 ## 0.1.0-rc.4
 
 - Add `agent.blockedAutonomyPercent` to pace blocked-turn attempts and report sent moves.

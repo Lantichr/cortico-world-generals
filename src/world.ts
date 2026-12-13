@@ -199,7 +199,7 @@ export class GeneralsWorld implements World {
       : this.cityHalf && intent.status === 'blocked' ? `任务受阻（${intent.reason ?? '原因待确认'}），请让 S2 按最新摘要调整任务。`
       : this.cityHalf ? '通过控制台让模型读取战略摘要并下达有效任务。' : 'S1 正在独立对局。';
     else if (this.phase === 'won' || this.phase === 'lost') nextStep = '通过 generals_leave 退出本局，再加入并委托下一局。';
-    else if (this.usernameRegistration === 'unknown') nextStep = '新账号请先注册用户名，已有账号可直接入房。';
+    else if (this.usernameRegistration === 'unknown') nextStep = '新账号请先注册公开用户名。已有用户名可直接入房。';
     const error = this.agentError ?? (this.lastError ? `${this.lastError.event}: ${JSON.stringify(this.lastError.args)}` : this.connectionError);
     return {
       phase: this.phase, phaseLabel: phases[this.phase] ?? this.phase,
@@ -334,14 +334,14 @@ export class GeneralsWorld implements World {
       ...(['start_agent', 'stop_agent', 'set_intent', 'clear_intent'].includes(verb) ? { barrierAfter: true } : {}),
       handler: async (args, context) => {
         if (!this.host) return { text: 'Generals World is not started', failed: true };
-        if (!this.userId) return { text: `Configure ${GENERALS_SECRET} in the deployment .env`, failed: true };
+        if (!this.userId && verb !== 'observe') return { text: `Save a Bot ID in the Generals room panel or configure ${GENERALS_SECRET} in the deployment .env`, failed: true };
         try { context.signal?.throwIfAborted(); return JSON.stringify(action(args)); }
         catch (error) { return { text: String(error), failed: true }; }
         finally { this.viewer.publish(); }
       },
     });
     return [
-      tool('observe', 'Read current connection, phase, room, lobby, error and AFK status, plus the latest map, selfScore, selfGeneral and moveProgress. Check this after restart or before another game; historical lobby events do not establish current admission or a force-start vote. Compact returns a grid and player color legend; raw (default) includes arrays and selfTiles. No hidden tiles are inferred.', ['read'], {
+      tool('observe', 'Read current connection, setup status before joining, phase, room, lobby, error and AFK status, plus the latest map, selfScore, selfGeneral and moveProgress. Check this after restart or before another game; historical lobby events do not establish current admission or a force-start vote. Compact returns a grid and player color legend; raw (default) includes arrays and selfTiles. No hidden tiles are inferred.', ['read'], {
         format: { type: 'string', enum: ['raw', 'compact'], default: 'raw', description: 'compact 读坐标地图；raw 读完整 armies、terrain、tunnelLimits 数组。' },
       }, [], (args) => {
         if (args.format !== undefined && args.format !== 'raw' && args.format !== 'compact') throw new Error('format must be raw or compact');
@@ -473,7 +473,7 @@ export class GeneralsWorld implements World {
         }
         return { sent: ['leave_game', 'cancel'] };
       }),
-      tool('set_username', 'Set an account username once. The Bot Server requires the [Bot] prefix and a unique name.', ['act'], { username: { type: 'string' } }, ['username'], (args) => {
+      tool('set_username', 'Request registration of the public username for a configured Bot ID. Use the [Bot] prefix and a unique name. A sent receipt is pending. Wait for generals.account or observe().setup.usernameRegistration=confirmed before reporting success.', ['act'], { username: { type: 'string' } }, ['username'], (args) => {
         if (typeof args.username !== 'string' || !args.username.startsWith('[Bot]')) throw new Error('username must start with [Bot]');
         this.client.send('set_username', this.userId, args.username);
         this.usernameRegistration = 'requested';
@@ -600,6 +600,8 @@ export class GeneralsWorld implements World {
   private observation(compact: boolean): Record<string, unknown> {
     return {
       phase: this.phase, room: this.room, connected: this.client.connected, lobby: this.lobby, lastError: this.lastError,
+      ...(!this.room ? { setup: { accountConfigured: Boolean(this.userId), usernameRegistration: this.usernameRegistration,
+        backendCheck: this.backendCheck } } : {}),
       afk: { warnAfk: this.scoreWarnAfk, lastWarning: this.lastAfkWarning, lastMove: this.executor.lastMove },
       agent: this.agentStatus(),
       moveProgress: this.moveProgress(), view: this.mapView(compact),
