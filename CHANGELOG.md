@@ -6,6 +6,7 @@ Owner: `package.json`, `src/agent/city-half/`, `src/client.ts` and `src/world.ts
 
 - Add the extra setup tag and bilingual market descriptions for username and Python setup.
 - Show first-use guidance in the room panel and support asking the model to register a public username.
+- After username registration, offer the player site, the room URL template and a suggested room link.
 
 ## 0.1.0-rc.4
 

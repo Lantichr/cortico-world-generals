@@ -37,7 +37,7 @@ corepack pnpm add --ignore-workspace cortico-world-generals@next
 
 1. 在宿主启用 Generals，打开 World 页的「加入房间」。保存已有账号的私有 Bot ID，或为新账号生成一个。宿主将它保存为 CORTICO_GENERALS_USER_ID，并重启已启用的 World。不要向他人分享 Bot ID。
 
-2. 新账号使用「注册用户名」提交唯一的公开名称。页面会补上 [Bot] 前缀，并显示服务器回执。已有用户名的账号可直接入房。
+2. 新账号使用「注册用户名」提交唯一的公开名称。页面会补上 [Bot] 前缀，并显示服务器回执。注册确认后，Coo 和房间面板会提示首次玩的真人到 `bot.generals.io` 按站内引导设置自己的玩家名，再使用 `https://bot.generals.io/games/<房间名>` 自选房间，或请 Coo 生成房间链接。已有用户名的账号可直接入房。
 
 3. 等待服务器连接及 Python 启动检查。检查失败时可安装 Python 3.10+ 后重试，或在 World 配置中修正 Python 可执行文件并重启。也可以主动切换到 legacy 自主模式，无需 Python 或 S2。
 

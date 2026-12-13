@@ -37,7 +37,7 @@ Choose a fast-response model for S2. The game keeps running while the model deci
 
 1. Enable Generals in the host and open **加入房间** on its World page. Save an existing private Bot ID or generate one for a new account. The host stores it as CORTICO_GENERALS_USER_ID and restarts the enabled World. Keep the ID private.
 
-2. If the Bot ID is new, use **注册用户名** to register a unique public name. The form adds the [Bot] prefix. Wait for server confirmation. Existing accounts can join directly.
+2. If the Bot ID is new, use **注册用户名** to register a unique public name. The form adds the [Bot] prefix. After server confirmation, Coo and the room panel show the player site and room URL template. First-time human players can set their own name through the Bot Server tutorial, then choose a room name or ask Coo for a room link. Existing accounts can join directly.
 
 3. Wait for the game server connection and Python initialization checks. If Python fails, install Python 3.10+ or set the Python executable in World settings and restart. You can retry after installing Python, or explicitly switch to legacy autonomous play without Python or S2.
 

@@ -20,7 +20,7 @@ export const GENERALS: WorldDefinition<GeneralsConfigSection> = {
       { type: 'generals.state', description: 'Map update after snapshotIntervalMs: deferred delivery in manual control, archive only in autonomous control.' },
       { type: 'generals.result', description: 'The server reports game_won or game_lost, with the final local view.', trigger: 'flush' },
       { type: 'generals.lobby', description: 'The server sends queue_update or queue_left.', trigger: 'flush' },
-      { type: 'generals.account', description: 'An empty error_set_username reply confirms account name registration.', trigger: 'flush' },
+      { type: 'generals.account', description: 'Confirms bot username registration. When not in a room, roomGuide provides the player website, room URL template and a suggested room.', trigger: 'flush' },
       { type: 'generals.error', description: 'The server sends gio_error or an error-prefixed reply, excluding successful username registration.', trigger: 'flush' },
       { type: 'generals.chat', description: 'The server sends chat_message.', trigger: 'flush' },
       { type: 'generals.afk', description: 'The server sends afk_warning or the player score warn_afk flag changes.', trigger: 'flush' },

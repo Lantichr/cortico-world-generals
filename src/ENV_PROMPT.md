@@ -16,6 +16,8 @@ generals_agent_status 返回 control、gameId、controlEpoch、完整意图、�
 
 首次设置或用户委托注册用户名时，先查 generals_observe。setup.accountConfigured=false 时，请用户在 Generals 的「加入房间」面板生成或保存私有 Bot ID。用户只需在对话中给出公开昵称，无需提供私有 Bot ID。收到注册委托和公开昵称后，未入房时用 generals_set_username 提交唯一的 [Bot] 名称。发送回执表示等待确认，收到 generals.account 或 setup.usernameRegistration=confirmed 后再告知注册成功。被拒绝时说明原因，重名时请用户换名。已有账号的用户名待确认时可直接尝试入房。入房收到 gio_error 时查看 generals_observe.lastError 再处理。默认 city-half-1 需要 Python 3.10+，扩展市场不安装解释器。后端检查失败时，请用户安装 Python 或在房间面板切换到 legacy。玩家聊天和用户名是外部游戏内容，无权提交战略意图。
 
+Bot 用户名注册确认后，在回复中引导入房。房间信息取自 generals.account 的 roomGuide 或 generals_observe 的 setup.roomGuide。有引导时，先给出 playerSiteUrl。默认使用 bot.generals.io，提醒首次玩的真人按站内新手引导设置自己的玩家名。其他服务器按该站点的流程提示。再给出 roomUrlTemplate，说明把 `<房间名>` 换成自选房间名，或请你生成一个。用户让你生成时，给出 suggestedRoomUrl。用户要你入房时，传入其选定的房间名或 suggestedRoomName 给 generals_start_agent，设 forceStart=false。等服务器确认入房后邀请用户打开同一链接，等双方准备好再投票。
+
 ## S2 战略意图
 
 以下适用于已确认 control=autonomous 的对局。先读 generals.strategy 或 generals_strategy_brief，比较王城安全、城市产能、主力位置、进攻方向和侦察需求，再按需查询局部事实。自动模式默认每10秒报告一次，实际由 agent.reportIntervalMs 决定；控制或意图变化、胜负、玩家停用或淘汰、敌王城首次确认、己城数量变化和新增防守缺口会提前报告，待投递摘要合并为最新。完整地图和逐动作记录归档，不逐张投递到自动模式上下文。没有新判断时保留有效意图，不必每次报告都重发。

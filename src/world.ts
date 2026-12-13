@@ -1,5 +1,5 @@
 import { parseRoom, roomUrl } from './rooms.ts';
-import type { GeneralsBackendCheck, GeneralsOnboardingState } from './onboarding.ts';
+import type { GeneralsBackendCheck, GeneralsOnboardingState, GeneralsRoomGuide } from './onboarding.ts';
 import { strategyToolDescriptions } from './strategy-tools.ts';
 import { hasAllies } from './teams.ts';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +80,7 @@ export class GeneralsWorld implements World {
   private lastError: { event: string; args: unknown[] } | null = null;
   private phase = 'offline';
   private connectionError: string | null = null;
+  private readonly suggestedRoomName = `coo-${randomUUID().slice(0, 8)}`;
   private usernameConfirmed: string | null = null;
   private usernameRegistration: 'unknown' | 'requested' | 'confirmed' | 'rejected' = 'unknown';
   private votePending = false;
@@ -162,6 +163,18 @@ export class GeneralsWorld implements World {
     };
   }
 
+  private roomGuide(): GeneralsRoomGuide | null {
+    if (!this.client.connected || this.room || this.usernameRegistration !== 'confirmed') return null;
+    const suggestedRoomUrl = roomUrl(this.cfg.serverUrl, this.suggestedRoomName);
+    const playerSiteUrl = new URL('/', suggestedRoomUrl).href;
+    return {
+      playerSiteUrl,
+      roomUrlTemplate: `${playerSiteUrl}games/<房间名>`,
+      suggestedRoomName: this.suggestedRoomName,
+      suggestedRoomUrl,
+    };
+  }
+
   private onboardingStatus(): GeneralsOnboardingState {
     const phases: Record<string, string> = { offline: '未启动', connecting: '连接中', connected: '已连接，未入房',
       disconnected: '连接中断', 'join-requested': '等待大厅确认', lobby: '已入房',
@@ -214,6 +227,7 @@ export class GeneralsWorld implements World {
       room: this.room, roomUrl: this.room ? roomUrl(this.cfg.serverUrl, this.room) : null,
       viewerUrl: this.viewer.running ? this.viewer.viewerUrl : null,
       roomPlaceholder: roomUrl(this.cfg.serverUrl, 'your-room'),
+      roomGuide: this.roomGuide(),
       backendCheck: this.backendCheck,
       canSetUsername: Boolean(this.host && this.userId && this.client.connected && !this.room
         && (this.usernameRegistration === 'unknown' || this.usernameRegistration === 'rejected')),
@@ -578,7 +592,8 @@ export class GeneralsWorld implements World {
     } else if (name === 'error_set_username' && args[0] === '') {
       this.usernameRegistration = 'confirmed';
       this.lastError = null;
-      this.emit('account', { event: name, args });
+      const roomGuide = this.roomGuide();
+      this.emit('account', { event: name, args, ...(roomGuide ? { roomGuide } : {}) });
     } else if (name === 'gio_error' || name.startsWith('error')) {
       if (name === 'error_set_username') {
         this.usernameRegistration = 'rejected';
@@ -598,10 +613,11 @@ export class GeneralsWorld implements World {
   }
 
   private observation(compact: boolean): Record<string, unknown> {
+    const roomGuide = this.roomGuide();
     return {
       phase: this.phase, room: this.room, connected: this.client.connected, lobby: this.lobby, lastError: this.lastError,
       ...(!this.room ? { setup: { accountConfigured: Boolean(this.userId), usernameRegistration: this.usernameRegistration,
-        backendCheck: this.backendCheck } } : {}),
+        backendCheck: this.backendCheck, ...(roomGuide ? { roomGuide } : {}) } } : {}),
       afk: { warnAfk: this.scoreWarnAfk, lastWarning: this.lastAfkWarning, lastMove: this.executor.lastMove },
       agent: this.agentStatus(),
       moveProgress: this.moveProgress(), view: this.mapView(compact),

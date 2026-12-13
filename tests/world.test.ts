@@ -255,13 +255,16 @@ describe('GeneralsWorld with a local protocol server', () => {
       const chatHint = [...view.doc.querySelectorAll('p')].find(p => p.textContent?.includes('帮我把 Generals 的公开用户名'));
       expect(chatHint?.hidden).toBe(false);
       const input = view.doc.querySelector('input[name=username]');
+      const guide = [...view.doc.querySelectorAll('p')].find(p => p.textContent?.includes('房间链接模板'))!;
+      expect(guide.parentElement?.hidden).toBe(true);
       input.value = 'Fixture';
       input.closest('form').dispatchEvent(new view.window.Event('submit', { cancelable: true }));
       await waitFor(() => packets.some(p => p.startsWith('42') && JSON.parse(p.slice(2))[0] === 'set_username'));
       expect(packets.filter(p => p.startsWith('42')).map(p => JSON.parse(p.slice(2))))
         .toEqual([['set_username', 'private-fixture-id', '[Bot] Fixture']]);
+      expect((await panel()).account).toBe('等待用户名注册确认');
+      expect((await panel()).roomGuide).toBeNull();
     } finally { view.close(); }
-    expect((await panel()).account).toBe('等待用户名注册确认');
     send('error_set_username', 'That username is taken');
     await waitFor(async () => (await panel()).account === '用户名注册被拒绝');
     expect((await panel()).error).toContain('That username is taken');
@@ -269,7 +272,20 @@ describe('GeneralsWorld with a local protocol server', () => {
     send('error_set_username', '');
     await waitFor(async () => (await panel()).account === '用户名注册已确认');
     expect((await panel()).error).toBeNull();
-    await call('join_private', { room: 'fixture' });
+    const guide = (await panel()).roomGuide;
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    expect(guide).toMatchObject({ playerSiteUrl: `${origin}/`, roomUrlTemplate: `${origin}/games/<房间名>`,
+      suggestedRoomName: expect.stringMatching(/^coo-[0-9a-f]{8}$/) });
+    expect(guide.suggestedRoomUrl).toBe(`${origin}/games/${guide.suggestedRoomName}`);
+    expect(store.range({ source: 'generals' }).find(event => event.type === 'generals.account')?.meta).toMatchObject({ roomGuide: guide });
+    expect(JSON.parse(await call('observe') as string).setup.roomGuide).toEqual(guide);
+    const confirmedView = await mountRoomPanel();
+    try {
+      const playerLink = confirmedView.doc.querySelector(`a[href="${origin}/"]`);
+      expect(playerLink?.closest('div')?.hidden).toBe(false);
+      expect(confirmedView.doc.querySelector('code')?.textContent).toBe(guide.roomUrlTemplate);
+    } finally { confirmedView.close(); }
+    await call('join_private', { room: guide.suggestedRoomUrl });
     send('gio_error', 'Admission refused for private-fixture-id');
     await waitFor(async () => (await panel()).room === null);
     const rejected = await panel();

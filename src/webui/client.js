@@ -72,6 +72,17 @@ async function mount(ctx) {
   const error = doc.createElement('p');
   error.className = 'generals-room-error';
   error.setAttribute('role', 'alert');
+  const roomGuide = doc.createElement('div');
+  const playerStep = doc.createElement('p');
+  const playerSite = doc.createElement('a');
+  playerSite.target = '_blank';
+  playerSite.rel = 'noopener noreferrer';
+  const playerStepNote = doc.createTextNode('');
+  playerStep.append('首次玩？先到 ', playerSite, playerStepNote);
+  const templateStep = doc.createElement('p');
+  const roomTemplate = doc.createElement('code');
+  templateStep.append('房间链接模板 ', roomTemplate, '。填一个房间名，或在对话里请 Coo 生成链接。');
+  roomGuide.append(playerStep, templateStep);
   const form = doc.createElement('form');
   const label = doc.createElement('label');
   label.textContent = '房间名或房间链接';
@@ -103,7 +114,7 @@ async function mount(ctx) {
     link.hidden = true;
   }
   actions.append(vote, copy, roomLink, viewerLink);
-  container.append(states, nextStep, accountForm, nameForm, chatHint, pythonHint, backendActions, modelHint, form, actions, error);
+  container.append(states, nextStep, accountForm, nameForm, chatHint, pythonHint, backendActions, modelHint, roomGuide, form, actions, error);
   ctx.root.append(container);
   /** @type {GeneralsOnboardingState | null} */
   let state = null;
@@ -129,6 +140,15 @@ async function mount(ctx) {
         if (href) link.href = href;
         else link.removeAttribute('href');
       }
+    }
+    const guide = state?.roomGuide;
+    roomGuide.hidden = !guide;
+    if (guide) {
+      playerSite.href = guide.playerSiteUrl;
+      playerSite.textContent = new URL(guide.playerSiteUrl).host;
+      playerStepNote.textContent = playerSite.textContent === 'bot.generals.io'
+        ? ' 按新手引导设置你自己的玩家名。' : ' 查看该服务器如何设置玩家名和入房。';
+      roomTemplate.textContent = guide.roomUrlTemplate;
     }
     accountForm.hidden = !state?.canSaveAccount;
     nameForm.hidden = chatHint.hidden = !state?.canSetUsername;
